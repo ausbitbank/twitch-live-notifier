@@ -7,8 +7,8 @@ context.
 
 - **Local path:** `/mnt/arty/twitch-live-notifier`
 - **GitHub:** <https://github.com/ausbitbank/twitch-live-notifier>
-- **Current version:** 2.6.0
-- **Current release:** <https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.6.0>
+- **Current version:** 2.6.1
+- **Current release:** <https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.6.1>
 - **Next focus:** free OSS signing application (SignPath Foundation/OSSign),
   signed installer rollout, and v2.7 planning.
 - **Branch:** `main`
@@ -314,7 +314,7 @@ TwitchLiveNotifier.exe --doctor
   - builds and pushes `linux/amd64` + `linux/arm64` images to GHCR,
   - generates `update-manifest.json` for self-update and optionally signs it
     when `UPDATE_SIGNING_KEY` is configured.
-- Current tag: `v2.6.0`.
+- Current tag: `v2.6.1`.
 
 ## Known constraints
 
@@ -384,9 +384,9 @@ We are continuing work on Twitch Live to Discord at
 /mnt/arty/twitch-live-notifier. Read README.md, docs/project-context.md,
 docs/competitive-research.md, docs/roadmap.md, docs/twitch-import.md,
 docs/auto-update.md, and docs/diagnostics.md first. The current release is
-v2.6.0 on main.
+v2.6.1 on main.
 
-Next focus: verify the published v2.6.0 assets, then the free OSS signing
+Next focus: verify the published v2.6.1 assets, then the free OSS signing
 application (SignPath Foundation or OSSign), signed installer rollout, and v2.7
 planning. Keep unsigned builds and checks passing while signing credentials are
 absent.

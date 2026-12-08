@@ -15,5 +15,5 @@ To submit to the winget community repository:
 To render locally:
 
 ```bash
-packaging/winget/render.sh 2.6.0 dist/installer/TwitchLiveNotifier-v2.6.0-Windows-x64-Setup.exe
+packaging/winget/render.sh 2.6.1 dist/installer/TwitchLiveNotifier-v2.6.1-Windows-x64-Setup.exe
 ```

@@ -27,8 +27,8 @@ Render a formula for a release after downloading the GitHub source tarball:
 
 ```bash
 curl -L -o /tmp/twitch-live-notifier.tar.gz \
-  https://github.com/ausbitbank/twitch-live-notifier/archive/refs/tags/v2.6.0.tar.gz
-packaging/homebrew/render.sh 2.6.0 /tmp/twitch-live-notifier.tar.gz
+  https://github.com/ausbitbank/twitch-live-notifier/archive/refs/tags/v2.6.1.tar.gz
+packaging/homebrew/render.sh 2.6.1 /tmp/twitch-live-notifier.tar.gz
 ```
 
 Copy the rendered file into a tap repository as

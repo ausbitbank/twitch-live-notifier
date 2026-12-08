@@ -22,7 +22,7 @@ It maps each platform to one asset and its SHA-256:
 
 ```json
 {
-  "version": "2.6.0",
+  "version": "2.6.1",
   "assets": {
     "windows-amd64": {
       "name": "TwitchLiveNotifier.exe",

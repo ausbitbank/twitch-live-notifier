@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.6.1 - 2026-12-08
+
+### UX and native controls
+
+- Fixed unreadable dropdown menus on Windows by giving selects an explicit dark
+  or light popup background, text color, selected-option color, and native
+  `color-scheme`.
+- Added a custom theme-aware select arrow and consistent disabled states.
+- Themed scrollbars, text selection, autofill, search clear buttons, and time
+  picker icons for dark mode.
+- Added a skip-to-content link, mobile-safe 16px form controls, reduced-motion
+  support, and navigation tooltips when the sidebar collapses to icons.
+- Added a Monitoring health card to Settings with last/next check, live count,
+  errors, and quick actions.
+- Prevented the sidebar monitor card from overflowing the icon rail on mobile.
+
 ## 2.6.0 - 2026-12-08
 
 ### Usability

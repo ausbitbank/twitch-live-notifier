@@ -96,6 +96,20 @@ async function main() {
       (await intervalOption.textContent()).trim() === "30 sec",
       "the 30-second check interval is missing or mislabelled",
     );
+    const selectTheme = await page.locator("#settings-interval").evaluate((select) => {
+      const option = select.options[0];
+      return {
+        scheme: getComputedStyle(select).colorScheme,
+        optionBackground: getComputedStyle(option).backgroundColor,
+        optionColor: getComputedStyle(option).color,
+      };
+    });
+    assert(selectTheme.scheme === "dark", `select color-scheme = ${selectTheme.scheme}`);
+    assert(
+      !/rgba\(0, 0, 0, 0\)|transparent/.test(selectTheme.optionBackground),
+      "select options have no explicit background color",
+    );
+    assert(Boolean(selectTheme.optionColor), "select options have no explicit text color");
     assert(
       (await page.locator('#settings-theme option[value="system"]').count()) === 1,
       "the System theme option is missing",

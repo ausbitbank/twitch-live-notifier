@@ -2086,6 +2086,63 @@
     }
   }
 
+  function renderMonitoringHealth() {
+    const settings = state.config.settings;
+    const statuses = state.statuses || {};
+    const channels = state.config.channels || [];
+    const live = channels.filter((channel) => channel.enabled && statuses[channel.id]?.live).length;
+    const errors = channels.filter((channel) => channel.enabled && statuses[channel.id]?.error).length;
+    const lastCheck = state.last_check || "";
+    let tone = "ok";
+    let label = "Monitoring healthy";
+    let detail = `Every ${formatInterval(settings.poll_seconds)}.`;
+    if (settings.paused) {
+      tone = "warn";
+      label = "Monitoring paused";
+      detail = "Scheduled checks are off. Manual checks still work.";
+    } else if (state.checking) {
+      tone = "busy";
+      label = "Checking now";
+      detail = "Twitch channels are being polled.";
+    } else if (errors > 0) {
+      tone = "warn";
+      label = "Monitoring with errors";
+      detail = `${formatCount(errors)} streamer${errors === 1 ? "" : "s"} reporting errors.`;
+    }
+    const pollSeconds = Number(settings.poll_seconds) || 120;
+    let nextCheck = "Pending";
+    if (settings.paused) {
+      nextCheck = "Paused";
+    } else if (state.checking) {
+      nextCheck = "In progress";
+    } else if (lastCheck) {
+      const next = new Date(lastCheck).getTime() + pollSeconds * 1000;
+      nextCheck = Number.isFinite(next) && next > Date.now()
+        ? formatRelative(new Date(next).toISOString())
+        : "Due now";
+    }
+    return `
+      <section class="card health-card" style="margin-top:16px">
+        <div class="card-head"><div><h3>Monitoring health</h3><p>Live state of the local monitor.</p></div></div>
+        <div class="card-body">
+          <div class="health-status">
+            <span class="health-dot ${escapeHTML(tone)}"></span>
+            <div><strong>${escapeHTML(label)}</strong><span>${escapeHTML(detail)}</span></div>
+          </div>
+          <div class="health-facts">
+            <div><span>Last check</span><strong>${escapeHTML(lastCheck ? formatRelative(lastCheck) : "Never")}</strong></div>
+            <div><span>Next check</span><strong>${escapeHTML(nextCheck)}</strong></div>
+            <div><span>Live now</span><strong>${formatCount(live)}</strong></div>
+            <div><span>Errors</span><strong>${formatCount(errors)}</strong></div>
+          </div>
+          <div class="settings-actions">
+            <button class="btn btn-ghost" data-action="check-all" ${state.checking ? "disabled" : ""}>${state.checking ? '<span class="spinner dark"></span>' : icon("refresh")} Check all</button>
+            <button class="btn btn-ghost" data-action="go-history">${icon("history")} History</button>
+          </div>
+        </div>
+      </section>`;
+  }
+
   function renderSettings() {
     const settings = state.config.settings;
     const update = state.update || { current_version: state.version };
@@ -2108,43 +2165,46 @@
 
     $("#view-settings").innerHTML = `
       <div class="settings-grid section">
-        <section class="card">
-          <div class="card-head"><div><h3>Monitoring</h3><p>Choose how often the app checks Twitch.</p></div></div>
-          <div class="card-body">
-            <form id="settings-form">
-              <div class="form-grid two">
-                <label class="field">
-                  <span class="field-label">Check interval</span>
-                  <select id="settings-interval" class="select">${intervalOptions}</select>
-                  <span class="field-hint">Every enabled streamer is checked each time. The minimum is 30 seconds.</span>
-                </label>
-                <label class="field">
-                  <span class="field-label">Theme</span>
-                  <select id="settings-theme" class="select">
-                    <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>Dark</option>
-                    <option value="light" ${settings.theme === "light" ? "selected" : ""}>Light</option>
-                    <option value="system" ${settings.theme === "system" ? "selected" : ""}>System</option>
-                  </select>
-                  <span class="field-hint">Dark is the default. System follows your device.</span>
-                </label>
-              </div>
-              <div class="settings-section">
-                <div class="switch-row">
-                  <div class="switch-copy"><strong>Pause monitoring</strong><span>Manual checks still work while paused.</span></div>
-                  <label class="switch"><input id="settings-paused" type="checkbox" ${settings.paused ? "checked" : ""}><span class="switch-track"></span></label>
+        <div>
+          <section class="card">
+            <div class="card-head"><div><h3>Monitoring</h3><p>Choose how often the app checks Twitch.</p></div></div>
+            <div class="card-body">
+              <form id="settings-form">
+                <div class="form-grid two">
+                  <label class="field">
+                    <span class="field-label">Check interval</span>
+                    <select id="settings-interval" class="select">${intervalOptions}</select>
+                    <span class="field-hint">Every enabled streamer is checked each time. The minimum is 30 seconds.</span>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Theme</span>
+                    <select id="settings-theme" class="select">
+                      <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>Dark</option>
+                      <option value="light" ${settings.theme === "light" ? "selected" : ""}>Light</option>
+                      <option value="system" ${settings.theme === "system" ? "selected" : ""}>System</option>
+                    </select>
+                    <span class="field-hint">Dark is the default. System follows your device.</span>
+                  </label>
                 </div>
-                ${startAtLogin}
-                <div class="switch-row">
-                  <div class="switch-copy"><strong>Check GitHub for updates</strong><span>Reports new releases. Installs only start when you click Install, and the checksum is verified first.</span></div>
-                  <label class="switch"><input id="settings-update-check" type="checkbox" ${settings.disable_update_check ? "" : "checked"}><span class="switch-track"></span></label>
+                <div class="settings-section">
+                  <div class="switch-row">
+                    <div class="switch-copy"><strong>Pause monitoring</strong><span>Manual checks still work while paused.</span></div>
+                    <label class="switch"><input id="settings-paused" type="checkbox" ${settings.paused ? "checked" : ""}><span class="switch-track"></span></label>
+                  </div>
+                  ${startAtLogin}
+                  <div class="switch-row">
+                    <div class="switch-copy"><strong>Check GitHub for updates</strong><span>Reports new releases. Installs only start when you click Install, and the checksum is verified first.</span></div>
+                    <label class="switch"><input id="settings-update-check" type="checkbox" ${settings.disable_update_check ? "" : "checked"}><span class="switch-track"></span></label>
+                  </div>
                 </div>
-              </div>
-              <div class="settings-actions">
-                <button class="btn btn-primary" type="submit">${icon("check")} Save settings</button>
-              </div>
-            </form>
-          </div>
-        </section>
+                <div class="settings-actions">
+                  <button class="btn btn-primary" type="submit">${icon("check")} Save settings</button>
+                </div>
+              </form>
+            </div>
+          </section>
+          ${renderMonitoringHealth()}
+        </div>
         <div>
           <section class="card">
             <div class="card-head"><div><h3>Local data</h3><p>Your settings never leave this computer.</p></div></div>
@@ -2605,8 +2665,8 @@
                 <label class="field">
                   <span class="field-label">Embed color</span>
                   <span style="display:flex;gap:8px;align-items:center">
-                    <input id="tpl-color" type="color" value="${safeColor(template.color)}" style="width:44px;height:38px;padding:2px;border:1px solid var(--border);border-radius:9px;background:transparent">
-                    <input id="tpl-color-text" class="input input-mono" value="${safeColor(template.color)}" style="flex:1">
+                    <input id="tpl-color" type="color" aria-label="Destination embed color picker" value="${safeColor(template.color)}" style="width:44px;height:38px;padding:2px;border:1px solid var(--border);border-radius:9px;background:transparent">
+                    <input id="tpl-color-text" class="input input-mono" aria-label="Destination embed color hex value" value="${safeColor(template.color)}" style="flex:1">
                   </span>
                 </label>
               </div>
@@ -2683,8 +2743,8 @@
                     <label class="field">
                       <span class="field-label">Embed color</span>
                       <span style="display:flex;gap:8px;align-items:center">
-                        <input id="end-color" type="color" value="${safeColor(endedTemplate.color)}" style="width:44px;height:38px;padding:2px;border:1px solid var(--border);border-radius:9px;background:transparent">
-                        <input id="end-color-text" class="input input-mono" value="${safeColor(endedTemplate.color)}" style="flex:1">
+                        <input id="end-color" type="color" aria-label="Ended message embed color picker" value="${safeColor(endedTemplate.color)}" style="width:44px;height:38px;padding:2px;border:1px solid var(--border);border-radius:9px;background:transparent">
+                        <input id="end-color-text" class="input input-mono" aria-label="Ended message embed color hex value" value="${safeColor(endedTemplate.color)}" style="flex:1">
                       </span>
                     </label>
                   </div>
@@ -2874,8 +2934,8 @@
                 <label class="field">
                   <span class="field-label">Embed color</span>
                   <span style="display:flex;gap:8px;align-items:center">
-                    <input id="route-color" type="color" value="${safeColor(template.color)}" style="width:44px;height:38px;padding:2px;border:1px solid var(--border);border-radius:9px;background:transparent">
-                    <input id="route-color-text" class="input input-mono" value="${safeColor(template.color)}" style="flex:1">
+                    <input id="route-color" type="color" aria-label="Route embed color picker" value="${safeColor(template.color)}" style="width:44px;height:38px;padding:2px;border:1px solid var(--border);border-radius:9px;background:transparent">
+                    <input id="route-color-text" class="input input-mono" aria-label="Route embed color hex value" value="${safeColor(template.color)}" style="flex:1">
                   </span>
                 </label>
               </div>
