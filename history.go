@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"os"
@@ -62,9 +64,26 @@ type DeliveryFilters struct {
 	Kind      string
 	Level     string
 	ChannelID string
+	WebhookID string
 	// Query is a case-insensitive substring match over the streamer login,
 	// streamer display name, stream title, and skip/error reason.
 	Query string
+}
+
+// DeliverySummary is the compact 24-hour health view shown on the dashboard.
+// It intentionally contains labels rather than IDs so it is safe to render and
+// to include in diagnostics.
+type DeliverySummary struct {
+	WindowHours    int    `json:"window_hours"`
+	Total          int    `json:"total"`
+	Posted         int    `json:"posted"`
+	Edited         int    `json:"edited"`
+	Cleaned        int    `json:"cleaned"`
+	Skipped        int    `json:"skipped"`
+	Errors         int    `json:"errors"`
+	SuccessRate    int    `json:"success_rate"`
+	TopStreamer    string `json:"top_streamer,omitempty"`
+	TopDestination string `json:"top_destination,omitempty"`
 }
 
 type deliveryHistoryFile struct {
@@ -204,11 +223,20 @@ func (l *deliveryLog) normalize(record DeliveryRecord) DeliveryRecord {
 // of matching records (ignoring the limit). A limit of zero returns every
 // stored record, up to the cap.
 func (l *deliveryLog) List(limit int, filters DeliveryFilters) ([]DeliveryRecord, int) {
+	return l.ListOffset(limit, 0, filters)
+}
+
+// ListOffset is List with a result offset for incremental loading. The offset
+// counts matching records in newest-first order.
+func (l *deliveryLog) ListOffset(limit, offset int, filters DeliveryFilters) ([]DeliveryRecord, int) {
 	if l == nil {
 		return []DeliveryRecord{}, 0
 	}
 	if limit <= 0 || limit > l.maximum() {
 		limit = l.maximum()
+	}
+	if offset < 0 {
+		offset = 0
 	}
 
 	l.mu.RLock()
@@ -221,15 +249,135 @@ func (l *deliveryLog) List(limit int, filters DeliveryFilters) ([]DeliveryRecord
 		if !record.matches(filters) {
 			continue
 		}
-		total++
-		if len(matches) < limit {
+		if total >= offset && len(matches) < limit {
 			matches = append(matches, record)
 		}
+		total++
 	}
 	if matches == nil {
 		matches = []DeliveryRecord{}
 	}
 	return matches, total
+}
+
+// Summary aggregates recent delivery outcomes. The window is measured from
+// now; a non-positive window defaults to 24 hours.
+func (l *deliveryLog) Summary(now time.Time, window time.Duration) DeliverySummary {
+	if window <= 0 {
+		window = 24 * time.Hour
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	summary := DeliverySummary{WindowHours: int(window.Hours())}
+	if l == nil {
+		return summary
+	}
+
+	entries, _ := l.List(0, DeliveryFilters{})
+	since := now.Add(-window)
+	streamers := map[string]int{}
+	destinations := map[string]int{}
+	for _, record := range entries {
+		recordTime, err := time.Parse(time.RFC3339, record.Time)
+		if err != nil || recordTime.Before(since) {
+			continue
+		}
+		summary.Total++
+		switch strings.ToLower(strings.TrimSpace(record.Kind)) {
+		case deliveryKindPosted:
+			summary.Posted++
+			name := strings.TrimSpace(record.ChannelName)
+			if name == "" {
+				name = strings.TrimSpace(record.ChannelLogin)
+			}
+			if name != "" {
+				streamers[name]++
+			}
+			if label := strings.TrimSpace(record.WebhookLabel); label != "" {
+				destinations[label]++
+			}
+		case deliveryKindEdited:
+			summary.Edited++
+		case deliveryKindCleaned:
+			summary.Cleaned++
+		case deliveryKindSkipped:
+			summary.Skipped++
+		case deliveryKindError:
+			summary.Errors++
+		}
+	}
+	successes := summary.Posted + summary.Edited + summary.Cleaned
+	if attempts := successes + summary.Errors; attempts > 0 {
+		summary.SuccessRate = int(float64(successes)/float64(attempts)*100 + 0.5)
+	}
+	summary.TopStreamer = mostCommonLabel(streamers)
+	summary.TopDestination = mostCommonLabel(destinations)
+	return summary
+}
+
+// mostCommonLabel returns the highest-count label, breaking ties
+// alphabetically so the dashboard does not flicker between equal names.
+func mostCommonLabel(counts map[string]int) string {
+	best := ""
+	bestCount := 0
+	for label, count := range counts {
+		if count > bestCount || (count == bestCount && (best == "" || label < best)) {
+			best = label
+			bestCount = count
+		}
+	}
+	return best
+}
+
+// HistoryCSV renders delivery records as a spreadsheet-friendly CSV export.
+func HistoryCSV(records []DeliveryRecord) ([]byte, error) {
+	var buffer bytes.Buffer
+	writer := csv.NewWriter(&buffer)
+	if err := writer.Write([]string{
+		"time", "kind", "level", "streamer", "login", "destination",
+		"stream_id", "title", "game", "message_id", "message_url", "reason",
+	}); err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		if err := writer.Write([]string{
+			csvSafe(record.Time),
+			csvSafe(record.Kind),
+			csvSafe(record.Level),
+			csvSafe(record.ChannelName),
+			csvSafe(record.ChannelLogin),
+			csvSafe(record.WebhookLabel),
+			csvSafe(record.StreamID),
+			csvSafe(record.Title),
+			csvSafe(record.Game),
+			csvSafe(record.MessageID),
+			csvSafe(record.MessageURL),
+			csvSafe(record.Reason),
+		}); err != nil {
+			return nil, err
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+}
+
+// csvSafe prevents spreadsheet formula injection when a streamer title or
+// error reason begins with a formula character.
+func csvSafe(value string) string {
+	trimmed := strings.TrimLeft(value, " \t")
+	if trimmed == "" {
+		return value
+	}
+	switch trimmed[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + value
+	default:
+		return value
+	}
 }
 
 func (r DeliveryRecord) matches(filters DeliveryFilters) bool {
@@ -240,6 +388,9 @@ func (r DeliveryRecord) matches(filters DeliveryFilters) bool {
 		return false
 	}
 	if channelID := strings.TrimSpace(filters.ChannelID); channelID != "" && r.ChannelID != channelID {
+		return false
+	}
+	if webhookID := strings.TrimSpace(filters.WebhookID); webhookID != "" && r.WebhookID != webhookID {
 		return false
 	}
 	if query := strings.ToLower(strings.TrimSpace(filters.Query)); query != "" {

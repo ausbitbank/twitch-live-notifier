@@ -42,6 +42,7 @@ func TestCheckForUpdates(t *testing.T) {
 			"tag_name": "v9.9.9",
 			"html_url": "https://example.test/releases/v9.9.9",
 			"published_at": "2026-11-16T00:00:00Z",
+			"body": "## 9.9.9\n\n- Added dashboard insights.\n- Fixed **release** notes.",
 			"assets": [
 				{"name":"TwitchLiveNotifier-v9.9.9-Windows-x64-Setup.exe","browser_download_url":"https://example.test/setup.exe"},
 				{"name":"TwitchLiveNotifier-v9.9.9-Linux-x64.AppImage","browser_download_url":"https://example.test/app.AppImage"},
@@ -65,6 +66,9 @@ func TestCheckForUpdates(t *testing.T) {
 	}
 	if status.ReleaseURL != "https://example.test/releases/v9.9.9" {
 		t.Fatalf("release URL = %q", status.ReleaseURL)
+	}
+	if !strings.Contains(status.ReleaseNotes, "dashboard insights") {
+		t.Fatalf("release notes = %q", status.ReleaseNotes)
 	}
 	if status.DownloadURL == "" {
 		t.Fatal("missing download URL")

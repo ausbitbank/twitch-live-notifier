@@ -241,7 +241,9 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		if !decodeJSON(w, r, &request) {
 			return
 		}
-		if _, err := app.AddChannel(request.Login); err != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+		defer cancel()
+		if _, err := app.AddChannelContext(ctx, request.Login); err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
@@ -422,7 +424,9 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		if !decodeJSON(w, r, &request) {
 			return
 		}
-		count, err := app.SendSample(r.PathValue("id"), request.WebhookIDs)
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		defer cancel()
+		count, err := app.SendSampleContext(ctx, r.PathValue("id"), request.WebhookIDs)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
@@ -474,11 +478,39 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		if _, err := app.TestWebhook(r.PathValue("id")); err != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if _, err := app.TestWebhookContext(ctx, r.PathValue("id")); err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"message": "Test message posted."})
+	})
+
+	mux.HandleFunc("POST /api/webhooks/test", func(w http.ResponseWriter, r *http.Request) {
+		if !requireLocalJSON(w, r) {
+			return
+		}
+		var request struct {
+			URL       string `json:"url"`
+			Username  string `json:"username"`
+			AvatarURL string `json:"avatar_url"`
+			ThreadID  string `json:"thread_id"`
+		}
+		if !decodeJSON(w, r, &request) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		result, err := app.TestWebhookDraftContext(ctx, request.URL, request.Username, request.AvatarURL, request.ThreadID)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"message":     "Test message posted.",
+			"message_url": result.MessageURL(),
+		})
 	})
 
 	mux.HandleFunc("POST /api/preview", func(w http.ResponseWriter, r *http.Request) {
@@ -520,6 +552,17 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		}
 		started := app.TriggerCheck()
 		writeJSON(w, http.StatusOK, map[string]any{"started": started})
+	})
+
+	mux.HandleFunc("POST /api/pause", func(w http.ResponseWriter, r *http.Request) {
+		if !requireLocalJSON(w, r) {
+			return
+		}
+		if _, err := app.TogglePause(); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, app.State())
 	})
 
 	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {

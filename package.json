@@ -1,0 +1,11 @@
+{
+  "name": "twitch-live-notifier-ui-tests",
+  "private": true,
+  "description": "Headless dashboard smoke tests for Twitch Live to Discord.",
+  "scripts": {
+    "test:ui": "node tests/ui/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2"
+  }
+}

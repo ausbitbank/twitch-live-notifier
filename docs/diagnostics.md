@@ -16,7 +16,8 @@ entries, and is written with `0600` permissions.
 
 History never stores webhook URLs, webhook tokens, secret-store IDs, or the
 dashboard token. **Clear history** removes the records without touching
-streamers, destinations, templates, or settings.
+streamers, destinations, templates, or settings. **Export CSV** downloads the
+currently filtered records.
 
 ## Diagnostics
 

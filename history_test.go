@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -149,15 +152,19 @@ func TestDeliveryLogListsNewestFirstWithLimit(t *testing.T) {
 	if entries[0].ID != "three" || entries[1].ID != "two" {
 		t.Fatalf("entries = %+v", entries)
 	}
+	entries, total = log.ListOffset(1, 1, DeliveryFilters{})
+	if total != 3 || len(entries) != 1 || entries[0].ID != "two" {
+		t.Fatalf("offset entries = %+v, total = %d", entries, total)
+	}
 }
 
 func TestDeliveryLogFilters(t *testing.T) {
 	log := newDeliveryLogAtPath(filepath.Join(t.TempDir(), deliveryHistoryFilename))
 	records := []DeliveryRecord{
-		{ID: "1", Kind: deliveryKindPosted, Level: deliveryLevelSuccess, ChannelID: "a", ChannelLogin: "alpha", ChannelName: "Alpha", WebhookLabel: "Community", Title: "Speedrun night", Game: "Celeste"},
+		{ID: "1", Kind: deliveryKindPosted, Level: deliveryLevelSuccess, ChannelID: "a", ChannelLogin: "alpha", ChannelName: "Alpha", WebhookID: "w1", WebhookLabel: "Community", Title: "Speedrun night", Game: "Celeste"},
 		{ID: "2", Kind: deliveryKindSkipped, Level: deliveryLevelInfo, ChannelID: "b", ChannelLogin: "beta", ChannelName: "Beta", Title: "Chill stream", Reason: "Quiet hours"},
-		{ID: "3", Kind: deliveryKindError, Level: deliveryLevelError, ChannelID: "a", ChannelLogin: "alpha", ChannelName: "Alpha", Reason: "Discord returned HTTP 500"},
-		{ID: "4", Kind: deliveryKindEdited, Level: deliveryLevelSuccess, ChannelID: "b", ChannelLogin: "beta", ChannelName: "Beta", Title: "Chill stream"},
+		{ID: "3", Kind: deliveryKindError, Level: deliveryLevelError, ChannelID: "a", ChannelLogin: "alpha", ChannelName: "Alpha", WebhookID: "w1", Reason: "Discord returned HTTP 500"},
+		{ID: "4", Kind: deliveryKindEdited, Level: deliveryLevelSuccess, ChannelID: "b", ChannelLogin: "beta", ChannelName: "Beta", WebhookID: "w2", Title: "Chill stream"},
 	}
 	for _, record := range records {
 		if err := log.Add(record); err != nil {
@@ -174,6 +181,8 @@ func TestDeliveryLogFilters(t *testing.T) {
 		{"kind case-insensitive", DeliveryFilters{Kind: "POSTED"}, 1},
 		{"level", DeliveryFilters{Level: deliveryLevelError}, 1},
 		{"channel", DeliveryFilters{ChannelID: "a"}, 2},
+		{"destination ID", DeliveryFilters{WebhookID: "w1"}, 2},
+		{"missing destination ID", DeliveryFilters{WebhookID: "w3"}, 0},
 		{"query login", DeliveryFilters{Query: "alpha"}, 2},
 		{"query title", DeliveryFilters{Query: "chill"}, 2},
 		{"query reason", DeliveryFilters{Query: "quiet"}, 1},
@@ -321,5 +330,67 @@ func TestDeliveryLogNilReceiver(t *testing.T) {
 	}
 	if err := log.Clear(); err != nil {
 		t.Fatalf("nil Clear: %v", err)
+	}
+}
+
+func TestDeliverySummary(t *testing.T) {
+	log := newDeliveryLogAtPath(filepath.Join(t.TempDir(), deliveryHistoryFilename))
+	now := time.Date(2026, 5, 6, 12, 0, 0, 0, time.UTC)
+	at := func(hoursAgo int) string { return now.Add(-time.Duration(hoursAgo) * time.Hour).Format(time.RFC3339) }
+	records := []DeliveryRecord{
+		{Kind: deliveryKindPosted, Level: deliveryLevelSuccess, Time: at(1), ChannelName: "Alpha", ChannelLogin: "alpha", WebhookLabel: "#live"},
+		{Kind: deliveryKindPosted, Level: deliveryLevelSuccess, Time: at(2), ChannelName: "Alpha", ChannelLogin: "alpha", WebhookLabel: "#live"},
+		{Kind: deliveryKindPosted, Level: deliveryLevelSuccess, Time: at(3), ChannelName: "Beta", ChannelLogin: "beta", WebhookLabel: "#chat"},
+		{Kind: deliveryKindEdited, Level: deliveryLevelSuccess, Time: at(4), ChannelName: "Alpha", ChannelLogin: "alpha", WebhookLabel: "#live"},
+		{Kind: deliveryKindSkipped, Level: deliveryLevelInfo, Time: at(5), ChannelName: "Beta", ChannelLogin: "beta", Reason: "quiet hours"},
+		{Kind: deliveryKindError, Level: deliveryLevelError, Time: at(6), ChannelName: "Alpha", ChannelLogin: "alpha", WebhookLabel: "#live", Reason: "discord 500"},
+		{Kind: deliveryKindPosted, Level: deliveryLevelSuccess, Time: at(30), ChannelName: "Old", ChannelLogin: "old", WebhookLabel: "#archive"},
+	}
+	for _, record := range records {
+		if err := log.Add(record); err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+	}
+
+	summary := log.Summary(now, 24*time.Hour)
+	if summary.WindowHours != 24 || summary.Total != 6 || summary.Posted != 3 ||
+		summary.Edited != 1 || summary.Cleaned != 0 || summary.Skipped != 1 || summary.Errors != 1 {
+		t.Fatalf("summary = %+v", summary)
+	}
+	if summary.SuccessRate != 80 {
+		t.Errorf("success rate = %d, want 80", summary.SuccessRate)
+	}
+	if summary.TopStreamer != "Alpha" || summary.TopDestination != "#live" {
+		t.Errorf("leaders = %q / %q", summary.TopStreamer, summary.TopDestination)
+	}
+}
+
+func TestHistoryCSV(t *testing.T) {
+	data, err := HistoryCSV([]DeliveryRecord{{
+		Time:         "2026-01-02T03:04:05Z",
+		Kind:         deliveryKindPosted,
+		Level:        deliveryLevelSuccess,
+		ChannelName:  "Alpha",
+		ChannelLogin: "alpha",
+		WebhookLabel: "#live",
+		Title:        "Speedrun, with commas",
+		Game:         "Celeste",
+		Reason:       `=cmd|' /C calc'!A0`,
+	}})
+	if err != nil {
+		t.Fatalf("HistoryCSV: %v", err)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+	if err != nil {
+		t.Fatalf("read CSV: %v", err)
+	}
+	if len(rows) != 2 || len(rows[0]) != 12 {
+		t.Fatalf("CSV rows = %#v", rows)
+	}
+	if rows[0][0] != "time" || rows[0][4] != "login" || rows[1][3] != "Alpha" || rows[1][7] != "Speedrun, with commas" {
+		t.Fatalf("CSV content = %#v", rows)
+	}
+	if !strings.HasPrefix(rows[1][11], "'=") {
+		t.Fatalf("formula-like reason was not neutralized: %q", rows[1][11])
 	}
 }

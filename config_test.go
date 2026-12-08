@@ -305,3 +305,17 @@ func TestNormalizeDiscordID(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeConfigAllowsSystemTheme(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Settings.Theme = "system"
+	normalizeConfig(&cfg)
+	if cfg.Settings.Theme != "system" {
+		t.Fatalf("system theme was normalized to %q", cfg.Settings.Theme)
+	}
+	cfg.Settings.Theme = "neon"
+	normalizeConfig(&cfg)
+	if cfg.Settings.Theme != "dark" {
+		t.Fatalf("unknown theme was normalized to %q, want dark", cfg.Settings.Theme)
+	}
+}

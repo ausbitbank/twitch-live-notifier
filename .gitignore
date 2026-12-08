@@ -14,3 +14,8 @@ instance.lock
 
 # Local binary from `go build`
 twitch-live-notifier
+
+# Dashboard UI test dependencies and output
+node_modules/
+test-results/
+playwright-report/

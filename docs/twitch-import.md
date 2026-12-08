@@ -72,8 +72,9 @@ editable, you can remove anything that is not a streamer before importing.
 ## Optional Twitch sign-in
 
 The app also supports Twitch's **Device Code Grant Flow** (DCF) with the
-`user:read:follows` scope. It is a public-client flow, so the project ships a
-client ID and **no client secret**.
+`user:read:follows` scope. It is a public-client flow: only a public client ID is
+needed, and no client secret is stored or used. The button is hidden unless a
+client ID is configured for the build or supplied at runtime.
 
 From **Streamers → Import follows → Sign in to Twitch**:
 
@@ -110,6 +111,12 @@ Then provide it in one of these ways:
 
 The environment variable takes precedence. Because the client ID is public, none
 of these options require storing a secret.
+
+For official release builds, set a repository variable named
+`TWITCH_LIVE_CLIENT_ID`. The release workflow injects it into the Windows, Linux,
+and macOS binaries and passes it as a Docker build argument. Runtime
+`TWITCH_LIVE_CLIENT_ID` still takes precedence, and `docker-compose.yml` already
+forwards the variable into the container.
 
 ## API surface
 

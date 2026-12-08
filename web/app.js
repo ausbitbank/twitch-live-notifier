@@ -40,6 +40,63 @@
     footer: 2048,
   };
 
+  const TEMPLATE_PRESETS = [
+    {
+      id: "hype",
+      label: "Hype",
+      template: {
+        content: "🔴 **{streamer}** is LIVE!",
+        embed_title: "{title}",
+        embed_description: "Come hang out — **{streamer}** is live now!",
+        footer: "{webhook} · {live_for}",
+        color: "#9146FF",
+        show_author: true,
+        show_image: true,
+        show_game: true,
+        show_viewers: true,
+        show_live_since: true,
+        custom_fields: [],
+        field_order: [],
+      },
+    },
+    {
+      id: "minimal",
+      label: "Minimal",
+      template: {
+        content: "🔴 **{streamer}** is live",
+        embed_title: "",
+        embed_description: "",
+        footer: "",
+        color: "#2C2F33",
+        show_author: false,
+        show_image: false,
+        show_game: false,
+        show_viewers: false,
+        show_live_since: false,
+        custom_fields: [],
+        field_order: [],
+      },
+    },
+    {
+      id: "cozy",
+      label: "Cozy",
+      template: {
+        content: "☕ **{streamer}** just went live",
+        embed_title: "{title}",
+        embed_description: "**{game|Just Chatting}** · {viewers} watching\n\n{url}",
+        footer: "Take your time — say hi when you can.",
+        color: "#E9A23B",
+        show_author: true,
+        show_image: false,
+        show_game: false,
+        show_viewers: false,
+        show_live_since: true,
+        custom_fields: [],
+        field_order: [],
+      },
+    },
+  ];
+
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
@@ -47,6 +104,7 @@
   let currentView = "overview";
   let refreshing = false;
   let lastFocusedField = null;
+  let lastActiveElement = null;
   let previewTimer = null;
   let previewSequence = 0;
   let routePreviewTimer = null;
@@ -76,8 +134,8 @@
   let historyLoaded = false;
   let historyLoading = false;
   let historyError = "";
-  let historyData = { entries: [], total: 0, limit: 200 };
-  let historyFilters = { kind: "", level: "", channel_id: "", search: "" };
+  let historyData = { entries: [], total: 0, limit: 200, offset: 0 };
+  let historyFilters = { kind: "", level: "", channel_id: "", webhook_id: "", search: "" };
   let historyRequestSequence = 0;
   let historySearchTimer = null;
   let historyReloadPending = false;
@@ -159,6 +217,9 @@
 
   function formatInterval(seconds) {
     const value = Number(seconds) || 120;
+    if (value < 60) {
+      return `${Math.round(value)} sec`;
+    }
     if (value < 3600) {
       return `${Math.round(value / 60)} min`;
     }
@@ -310,11 +371,22 @@
     return data;
   }
 
+  function resolvedTheme(theme) {
+    if (theme === "system") {
+      try {
+        return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      } catch {
+        return "dark";
+      }
+    }
+    return theme === "light" ? "light" : "dark";
+  }
+
   function applyTheme(theme) {
-    const value = theme === "light" ? "light" : "dark";
+    const value = resolvedTheme(theme);
     document.documentElement.dataset.theme = value;
     try {
-      localStorage.setItem("twitch-live-theme", value);
+      localStorage.setItem("twitch-live-theme", theme === "system" ? "system" : value);
     } catch {
       // Ignore storage restrictions.
     }
@@ -322,7 +394,7 @@
 
   function userIsTyping() {
     const element = document.activeElement;
-    if (!element || !element.closest(".main")) {
+    if (!element || (!element.closest(".main") && !element.closest(".modal"))) {
       return false;
     }
     return ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName);
@@ -387,7 +459,15 @@
     if (viewElement) {
       viewElement.classList.remove("is-hidden");
     }
-    $$(".nav-item").forEach((item) => item.classList.toggle("is-active", item.dataset.view === currentView));
+    $$(".nav-item").forEach((item) => {
+      const active = item.dataset.view === currentView;
+      item.classList.toggle("is-active", active);
+      if (active) {
+        item.setAttribute("aria-current", "page");
+      } else {
+        item.removeAttribute("aria-current");
+      }
+    });
     switch (currentView) {
       case "streamers":
         renderStreamers();
@@ -418,7 +498,13 @@
     const webhooks = state.config.webhooks || [];
     $("#nav-streamer-count").textContent = String(channels.length);
     $("#nav-webhook-count").textContent = String(webhooks.length);
-    $("#app-version").textContent = `v${state.version}`;
+    const versionElement = $("#app-version");
+    const updateAvailable = Boolean(state.update?.update_available && !state.update.disabled);
+    versionElement.textContent = updateAvailable ? `v${state.version} · update` : `v${state.version}`;
+    versionElement.classList.toggle("has-update", updateAvailable);
+    versionElement.title = updateAvailable
+      ? (state.update.latest_version ? `Version ${state.update.latest_version} is available` : "An update is available")
+      : "";
 
     const pill = $("#monitor-pill");
     const label = $("span:last-child", pill);
@@ -434,6 +520,13 @@
       text = "Ready to set up";
     }
     label.textContent = text;
+    const monitorButton = $("#monitor-toggle");
+    if (monitorButton) {
+      const paused = Boolean(state.config.settings.paused);
+      monitorButton.textContent = paused ? "Resume" : "Pause";
+      monitorButton.setAttribute("aria-pressed", paused ? "true" : "false");
+      monitorButton.title = paused ? "Resume scheduled checks" : "Pause scheduled checks";
+    }
   }
 
   function renderHeader() {
@@ -456,6 +549,7 @@
       actions.push(`<button class="btn btn-primary" data-action="add-destination">${icon("plus")} Add destination</button>`);
     } else if (currentView === "history") {
       actions.push(`<button class="btn btn-ghost" data-action="refresh-history" ${historyLoading ? "disabled" : ""}>${historyLoading ? '<span class="spinner dark"></span>' : icon("refresh")} Refresh</button>`);
+      actions.push(`<button class="btn btn-ghost" data-action="export-history">${icon("download")} Export CSV</button>`);
       actions.push(`<button class="btn btn-danger" data-action="clear-history">${icon("trash")} Clear history</button>`);
     }
     $("#top-actions").innerHTML = actions.join("");
@@ -511,7 +605,7 @@
       : `<div class="empty-state">${icon("play")}<strong>No one is live right now</strong><span>The dashboard refreshes automatically${channels.length ? "" : " once you add a streamer"}.</span>${channels.length ? `<button class="btn btn-small btn-ghost" data-action="check-all">${icon("refresh")} Check now</button>` : `<button class="btn btn-small btn-primary" data-action="go-add-streamer">${icon("plus")} Add your first streamer</button>`}</div>`;
     const activity = renderActivity();
 
-    $("#view-overview").innerHTML = `${stats}${hero}${onboarding}
+    $("#view-overview").innerHTML = `${stats}${hero}${onboarding}${renderDeliveryInsights(state.delivery_summary)}
       <div class="grid-2 section">
         <section class="card">
           <div class="card-head">
@@ -625,15 +719,23 @@
   function renderLiveCard(channel) {
     const status = statusFor(channel.id);
     const destinations = assignedWebhookIDs(channel).map(webhookById).filter(Boolean);
+    const thumbnail = safeURL(status.thumbnail || "");
     return `
       <article class="live-card">
+        ${thumbnail ? `<div class="live-thumb">
+          <img src="${escapeHTML(thumbnail)}" alt="">
+          <div class="live-thumb-overlay">
+            <span class="badge badge-live">Live</span>
+            <span class="live-thumb-viewers">${icon("users")} ${formatCount(status.viewers)}</span>
+          </div>
+        </div>` : ""}
         <div class="live-top">
           ${avatarHTML(channel)}
           <div style="min-width:0;flex:1">
             <div class="meta-strong">${escapeHTML(channel.display_name || channel.login)}</div>
             <div class="meta">${escapeHTML(channel.login)}</div>
           </div>
-          <span class="badge badge-live">Live</span>
+          ${thumbnail ? "" : '<span class="badge badge-live">Live</span>'}
         </div>
         <div class="stream-title">${escapeHTML(status.title || "Live on Twitch")}</div>
         <div class="live-stats">
@@ -661,6 +763,42 @@
       </div>`).join("")}</div>`;
   }
 
+  function renderDeliveryInsights(summary) {
+    const total = Number(summary?.total) || 0;
+    if (!total) {
+      return "";
+    }
+    const rate = Math.max(0, Math.min(100, Number(summary.success_rate) || 0));
+    const attempts = (Number(summary.posted) || 0) + (Number(summary.edited) || 0) + (Number(summary.cleaned) || 0) + (Number(summary.errors) || 0);
+    const rateLabel = attempts > 0 ? `${rate}%` : "—";
+    const top = [];
+    if (summary.top_streamer) {
+      top.push(`<span class="chip">Top streamer · ${escapeHTML(summary.top_streamer)}</span>`);
+    }
+    if (summary.top_destination) {
+      top.push(`<span class="chip">Top destination · ${escapeHTML(summary.top_destination)}</span>`);
+    }
+    return `
+      <section class="card section insights-card">
+        <div class="card-head">
+          <div><h3>Last 24 hours</h3><p>Delivery health from your local history.</p></div>
+          <div class="head-actions">
+            <span class="badge">${formatCount(total)} event${total === 1 ? "" : "s"}</span>
+            <button class="btn btn-small btn-ghost" data-action="go-history">${icon("history")} History</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="insight-grid">
+            <div class="insight-stat"><strong>${formatCount(summary.posted)}</strong><span>posts</span></div>
+            <div class="insight-stat"><strong>${rateLabel}</strong><span>success rate</span></div>
+            <div class="insight-stat"><strong>${formatCount(summary.skipped)}</strong><span>skipped</span></div>
+            <div class="insight-stat"><strong>${formatCount(summary.errors)}</strong><span>errors</span></div>
+          </div>
+          ${top.length ? `<div class="chips insight-leaders">${top.join("")}</div>` : ""}
+        </div>
+      </section>`;
+  }
+
   const HISTORY_KINDS = ["posted", "edited", "cleaned", "skipped", "error"];
   const HISTORY_LEVELS = ["info", "success", "error"];
 
@@ -675,9 +813,12 @@
     return labels[String(kind || "")] || String(kind || "Event");
   }
 
-  function historyQuery() {
+  function historyQuery(offset = 0) {
     const params = new URLSearchParams();
     params.set("limit", "200");
+    if (offset > 0) {
+      params.set("offset", String(offset));
+    }
     if (historyFilters.kind) {
       params.set("kind", historyFilters.kind);
     }
@@ -687,33 +828,65 @@
     if (historyFilters.channel_id) {
       params.set("channel_id", historyFilters.channel_id);
     }
+    if (historyFilters.webhook_id) {
+      params.set("webhook_id", historyFilters.webhook_id);
+    }
     if (historyFilters.search.trim()) {
       params.set("q", historyFilters.search.trim());
     }
     return `/api/history?${params.toString()}`;
   }
 
-  async function loadHistory() {
+  function historyExportURL() {
+    const params = new URLSearchParams();
+    params.set("format", "csv");
+    if (historyFilters.kind) {
+      params.set("kind", historyFilters.kind);
+    }
+    if (historyFilters.level) {
+      params.set("level", historyFilters.level);
+    }
+    if (historyFilters.channel_id) {
+      params.set("channel_id", historyFilters.channel_id);
+    }
+    if (historyFilters.webhook_id) {
+      params.set("webhook_id", historyFilters.webhook_id);
+    }
+    if (historyFilters.search.trim()) {
+      params.set("q", historyFilters.search.trim());
+    }
+    const token = storedDashboardToken();
+    if (token) {
+      params.set("token", token);
+    }
+    return `/api/history/export?${params.toString()}`;
+  }
+
+  async function loadHistory({ append = false } = {}) {
     if (historyLoading) {
-      historyReloadPending = true;
+      if (!append) {
+        historyReloadPending = true;
+      }
       return;
     }
     historyLoading = true;
     historyError = "";
+    const offset = append ? historyData.entries.length : 0;
     const sequence = ++historyRequestSequence;
     if (currentView === "history" && !historyData.entries.length) {
       render();
     }
     try {
-      const data = await api(historyQuery());
+      const data = await api(historyQuery(offset));
       if (sequence !== historyRequestSequence) {
         return;
       }
       const entries = Array.isArray(data.entries) ? data.entries : [];
       historyData = {
-        entries,
+        entries: append ? historyData.entries.concat(entries) : entries,
         total: data.total != null && Number.isFinite(Number(data.total)) ? Number(data.total) : entries.length,
         limit: Number(data.limit) || 200,
+        offset,
       };
       historyLoaded = true;
     } catch (error) {
@@ -789,13 +962,15 @@
 
   function renderHistory() {
     const channels = state.config.channels || [];
+    const webhooks = state.config.webhooks || [];
     const entries = filteredHistoryEntries();
     const total = Number(historyData.total) || 0;
     const searchActive = historyFilters.search.trim() !== "";
-    const filtersChanged = Boolean(historyFilters.kind || historyFilters.level || historyFilters.channel_id);
+    const filtersChanged = Boolean(historyFilters.kind || historyFilters.level || historyFilters.channel_id || historyFilters.webhook_id);
     const kindOptions = HISTORY_KINDS.map((kind) => `<option value="${kind}" ${historyFilters.kind === kind ? "selected" : ""}>${escapeHTML(historyActionLabel(kind))}</option>`).join("");
     const levelOptions = HISTORY_LEVELS.map((level) => `<option value="${level}" ${historyFilters.level === level ? "selected" : ""}>${escapeHTML(level)}</option>`).join("");
     const channelOptions = channels.map((channel) => `<option value="${escapeHTML(channel.id)}" ${historyFilters.channel_id === channel.id ? "selected" : ""}>${escapeHTML(channel.display_name || channel.login)}</option>`).join("");
+    const destinationOptions = webhooks.map((webhook) => `<option value="${escapeHTML(webhook.id)}" ${historyFilters.webhook_id === webhook.id ? "selected" : ""}>${escapeHTML(webhook.label)}</option>`).join("");
 
     let content = "";
     if (historyError) {
@@ -808,14 +983,19 @@
         ? `<div class="empty-state">${icon("filter")}<strong>No matching deliveries</strong><span>Clear a filter or search a different streamer.</span><button class="btn btn-small btn-ghost" data-action="reset-history-filters">${icon("refresh")} Clear filters</button></div>`
         : `<div class="empty-state">${icon("history")}<strong>No deliveries yet</strong><span>Posts, edits, skips, and errors appear here after the next check.</span><button class="btn btn-small btn-ghost" data-action="check-all">${icon("refresh")} Run a check</button></div>`;
     } else {
-      content = `<div class="history-list">${entries.map(renderHistoryRow).join("")}</div>`;
+      const hasMore = entries.length < total;
+      content = `<div class="history-list">${entries.map(renderHistoryRow).join("")}</div>
+        ${hasMore ? `<div class="history-more">
+          <span class="meta">Showing ${formatCount(entries.length)} of ${formatCount(total)}</span>
+          <button class="btn btn-small btn-ghost" data-action="load-more-history" ${historyLoading ? "disabled" : ""}>${historyLoading ? '<span class="spinner dark"></span>' : icon("download")} Load more</button>
+        </div>` : ""}`;
     }
 
     $("#view-history").innerHTML = `
       <section class="card section">
         <div class="card-head">
           <div><h3>Delivery history</h3><p>Stored locally. Up to 1,000 recent posts, edits, skips, and errors.</p></div>
-          <span class="badge">${formatCount(searchActive || filtersChanged ? entries.length : total)} record${(searchActive || filtersChanged ? entries.length : total) === 1 ? "" : "s"}</span>
+          <span class="badge">${formatCount(total)} record${total === 1 ? "" : "s"}</span>
         </div>
         <div class="card-body">
           <div class="history-toolbar">
@@ -831,6 +1011,10 @@
               <option value="">All streamers</option>
               ${channelOptions}
             </select>
+            <select id="history-destination" class="select" aria-label="Filter by destination">
+              <option value="">All destinations</option>
+              ${destinationOptions}
+            </select>
             <input id="history-search" class="input" value="${escapeHTML(historyFilters.search)}" placeholder="Search streamer, destination, or reason" aria-label="Search delivery history" autocomplete="off">
           </div>
           ${content}
@@ -844,7 +1028,7 @@
     }
     try {
       await api("/api/history", { method: "DELETE", body: {} });
-      historyData = { entries: [], total: 0, limit: 200 };
+      historyData = { entries: [], total: 0, limit: 200, offset: 0 };
       historyLoaded = true;
       historyError = "";
       render();
@@ -1109,9 +1293,14 @@
     }
     const header = webhooks.map((webhook) => {
       const stateLabel = webhook.invalid ? "Invalid" : webhook.enabled ? "Active" : "Paused";
+      const assignedCount = channels.filter((channel) => assignedWebhookIDs(channel).includes(webhook.id)).length;
+      const allAssigned = channels.length > 0 && assignedCount === channels.length;
+      const someAssigned = assignedCount > 0 && !allAssigned;
+      const bulkLabel = allAssigned ? "Clear all" : "Route all";
       return `<th scope="col" class="matrix-dest-head">
         <button type="button" class="matrix-dest-link" data-action="edit-webhook" data-webhook="${escapeHTML(webhook.id)}" title="Edit destination">${escapeHTML(webhook.label)}</button>
         <span class="matrix-dest-meta">${escapeHTML(stateLabel)}</span>
+        <button type="button" class="matrix-bulk-toggle ${allAssigned ? "is-on" : someAssigned ? "is-mixed" : ""}" data-action="toggle-matrix-column" data-webhook="${escapeHTML(webhook.id)}" data-assign="${allAssigned ? "false" : "true"}" title="${escapeHTML(bulkLabel)} for every visible streamer" aria-label="${escapeHTML(`${bulkLabel} for every visible streamer`)}">${allAssigned ? "Clear" : "All"}</button>
       </th>`;
     }).join("");
     const rows = channels.map((channel) => {
@@ -1121,6 +1310,9 @@
       const selectBox = streamerSelectMode
         ? `<input type="checkbox" class="matrix-select" data-action="toggle-select-channel" data-channel="${escapeHTML(channel.id)}" ${selected ? "checked" : ""} aria-label="${escapeHTML(`Select ${name} for bulk actions`)}">`
         : "";
+      const allDestinations = webhooks.length > 0 && assigned.size === webhooks.length;
+      const someDestinations = assigned.size > 0 && !allDestinations;
+      const rowBulkLabel = allDestinations ? "Unroute all destinations" : "Route every destination";
       const cells = webhooks.map((webhook) => {
         const label = `Post ${name} to ${webhook.label || "destination"}`;
         return `<td class="matrix-cell"><label class="matrix-check" title="${escapeHTML(label)}"><input type="checkbox" data-action="toggle-matrix-cell" data-channel="${escapeHTML(channel.id)}" data-webhook="${escapeHTML(webhook.id)}" ${assigned.has(webhook.id) ? "checked" : ""} aria-label="${escapeHTML(label)}"></label></td>`;
@@ -1135,6 +1327,7 @@
               <span>twitch.tv/${escapeHTML(channel.login || "")}</span>
             </div>
             ${channelBadgeHTML(channel)}
+            <button type="button" class="matrix-bulk-toggle matrix-row-toggle ${allDestinations ? "is-on" : someDestinations ? "is-mixed" : ""}" data-action="toggle-matrix-row" data-channel="${escapeHTML(channel.id)}" data-assign="${allDestinations ? "false" : "true"}" title="${escapeHTML(rowBulkLabel)}" aria-label="${escapeHTML(rowBulkLabel)}">${allDestinations ? "Clear" : "All"}</button>
             <a class="matrix-row-link" href="https://www.twitch.tv/${escapeHTML(channel.login || "")}" target="_blank" rel="noopener" title="Open on Twitch" aria-label="${escapeHTML(`Open ${name} on Twitch`)}">${icon("external")}</a>
           </div>
         </th>
@@ -1147,7 +1340,7 @@
           <tbody>${rows}</tbody>
         </table>
       </div>
-      <p class="field-hint matrix-hint">Toggle a cell to start or stop posting that streamer's alerts to the destination. Changes save immediately.</p>`;
+      <p class="field-hint matrix-hint">Toggle a cell to start or stop posting that streamer's alerts to the destination. The <strong>All</strong>/<strong>Clear</strong> buttons route or unroute every visible streamer for a column, or every destination for a row. Changes save immediately.</p>`;
   }
 
   function renderChannelCard(channel, webhooks) {
@@ -1302,7 +1495,7 @@
         </div>
         <button class="modal-close" data-action="close-modal" aria-label="Close">${icon("x")}</button>
       </div>
-      <form id="bulk-route-form" data-bulk-action="${assign ? "assign" : "unassign"}">
+      <form id="bulk-route-form" data-dirty-guard data-bulk-action="${assign ? "assign" : "unassign"}">
         <div class="modal-body">
           <div class="destination-checks bulk-route-list">${options}</div>
           <p class="field-hint" style="margin-top:10px">${assign ? "A destination already assigned is left unchanged." : "Only the checked destinations are removed; other routing stays."}</p>
@@ -1380,6 +1573,31 @@
       toast(bulkActionResultMessage(action, response, ids.length, webhookIDs.length), action === "delete" ? "info" : "success");
     } catch (error) {
       toast(error.message, "error");
+    } finally {
+      bulkActionBusy = false;
+    }
+  }
+
+  async function applyMatrixBulk(action, channelIDs, webhookIDs) {
+    if (!channelIDs.length || !webhookIDs.length || bulkActionBusy) {
+      return;
+    }
+    bulkActionBusy = true;
+    try {
+      const response = await api("/api/channels/bulk-action", {
+        method: "POST",
+        body: { channel_ids: channelIDs, action, webhook_ids: webhookIDs },
+      });
+      if (response?.state) {
+        state = response.state;
+      } else {
+        await refresh(true);
+      }
+      renderStreamerResults();
+      toast(bulkActionResultMessage(action, response, channelIDs.length, webhookIDs.length), "success");
+    } catch (error) {
+      toast(error.message, "error");
+      await refresh(true);
     } finally {
       bulkActionBusy = false;
     }
@@ -1493,6 +1711,7 @@
         ${error}
         <div class="destination-actions">
           <button class="btn btn-small btn-ghost" data-action="edit-webhook" data-webhook="${webhook.id}">${icon("edit")} Edit & preview</button>
+          <button class="btn btn-small btn-ghost" data-action="duplicate-webhook" data-webhook="${webhook.id}">${icon("copy")} Duplicate</button>
           <button class="btn btn-small btn-ghost" data-action="test-webhook" data-webhook="${webhook.id}">${icon("send")} ${webhook.invalid ? "Retry / test" : "Test webhook"}</button>
           <button class="btn btn-small btn-danger" data-action="remove-webhook" data-webhook="${webhook.id}">${icon("trash")} Remove</button>
         </div>
@@ -1579,6 +1798,42 @@
       </div>`;
   }
 
+  function renderReleaseNotes(value) {
+    const lines = String(value || "").replace(/\r/g, "").split("\n");
+    let html = "";
+    let inList = false;
+    const closeList = () => {
+      if (inList) {
+        html += "</ul>";
+        inList = false;
+      }
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trimEnd();
+      if (/^#{1,6}\s+/.test(line)) {
+        closeList();
+        html += `<div class="release-note-heading">${escapeHTML(line.replace(/^#{1,6}\s+/, ""))}</div>`;
+        continue;
+      }
+      if (/^\s*[-*]\s+/.test(line)) {
+        if (!inList) {
+          html += '<ul class="release-note-list">';
+          inList = true;
+        }
+        html += `<li>${discordMarkdown(line.replace(/^\s*[-*]\s+/, ""))}</li>`;
+        continue;
+      }
+      closeList();
+      if (line.trim() === "") {
+        html += '<div class="release-note-gap"></div>';
+      } else {
+        html += `<div>${discordMarkdown(line)}</div>`;
+      }
+    }
+    closeList();
+    return html;
+  }
+
   function renderUpdateStatus(update) {
     const current = escapeHTML(update.current_version || state.version);
     const latest = update.latest_version ? escapeHTML(update.latest_version) : "";
@@ -1599,6 +1854,13 @@
       html = `<div class="meta">You are on the latest version, <strong>${current}</strong>${update.checked_at ? ` · checked ${escapeHTML(formatRelative(update.checked_at))}` : ""}.</div>`;
     } else {
       html = `<div class="meta">You are on version <strong>${current}</strong>. No update check has run yet.</div>`;
+    }
+
+    if (update.update_available && update.release_notes) {
+      html += `<details class="release-notes">
+        <summary>What's new in ${latest || "the next release"}</summary>
+        <div class="release-notes-body">${renderReleaseNotes(update.release_notes)}</div>
+      </details>`;
     }
 
     const facts = [
@@ -1828,7 +2090,7 @@
     const settings = state.config.settings;
     const update = state.update || { current_version: state.version };
     const updateStatus = renderUpdateStatus(update);
-    const intervals = [60, 120, 300, 600, 900, 1800];
+    const intervals = [30, 60, 120, 300, 600, 900, 1800];
     if (!intervals.includes(settings.poll_seconds)) {
       intervals.push(settings.poll_seconds);
       intervals.sort((a, b) => a - b);
@@ -1840,9 +2102,7 @@
           <label class="switch"><input id="settings-startup" type="checkbox" ${settings.start_at_login ? "checked" : ""}><span class="switch-track"></span></label>
         </div>`
       : "";
-    const windowsTools = state.platform === "windows"
-      ? `<button class="btn btn-ghost" data-action="open-data-folder">${icon("folder")} Open data folder</button>`
-      : "";
+    const dataTools = `<button class="btn btn-ghost" data-action="open-data-folder">${icon("folder")} Open data folder</button>`;
     const token = storedDashboardToken();
     const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : "";
 
@@ -1856,15 +2116,16 @@
                 <label class="field">
                   <span class="field-label">Check interval</span>
                   <select id="settings-interval" class="select">${intervalOptions}</select>
-                  <span class="field-hint">Twitch is checked for every enabled streamer.</span>
+                  <span class="field-hint">Every enabled streamer is checked each time. The minimum is 30 seconds.</span>
                 </label>
                 <label class="field">
                   <span class="field-label">Theme</span>
                   <select id="settings-theme" class="select">
                     <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>Dark</option>
                     <option value="light" ${settings.theme === "light" ? "selected" : ""}>Light</option>
+                    <option value="system" ${settings.theme === "system" ? "selected" : ""}>System</option>
                   </select>
-                  <span class="field-hint">Dark is the default.</span>
+                  <span class="field-hint">Dark is the default. System follows your device.</span>
                 </label>
               </div>
               <div class="settings-section">
@@ -1896,7 +2157,7 @@
                 <button class="btn btn-ghost" data-action="import-config">${icon("upload")} Restore backup</button>
                 <input id="config-import" type="file" accept="application/json,.json" style="display:none">
               </div>
-              <div class="settings-actions">${windowsTools}<button class="btn btn-danger" data-action="quit-app">${icon("power")} Quit app</button></div>
+              <div class="settings-actions">${dataTools}<button class="btn btn-danger" data-action="quit-app">${icon("power")} Quit app</button></div>
             </div>
           </section>
           <section class="card" style="margin-top:16px">
@@ -2092,30 +2353,109 @@
   }
 
 
-  function openModal(content, { narrow = false } = {}) {
+  function markModalDirty(event) {
+    const target = event.target;
+    if (!target || typeof target.closest !== "function" || !target.closest("form[data-dirty-guard]")) {
+      return;
+    }
+    if (target.id === "preview-channel" || target.id === "route-preview-channel" || target.id === "preview-ended") {
+      return;
+    }
+    const modal = target.closest(".modal");
+    if (modal) {
+      modal.dataset.dirty = "true";
+    }
+  }
+
+  function modalHasUnsavedChanges() {
+    const modal = $(".modal");
+    return Boolean(modal && modal.dataset.dirty === "true");
+  }
+
+  function requestCloseModal() {
+    if (modalHasUnsavedChanges() && !window.confirm("Discard your unsaved changes?")) {
+      return;
+    }
     closeModal();
+  }
+
+  function openModal(content, { narrow = false } = {}) {
+    const previousFocus = lastActiveElement;
+    const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    closeModal({ restoreFocus: false });
+    lastActiveElement = opener && opener.isConnected ? opener : previousFocus;
+
     const root = $("#modal-root");
     root.innerHTML = `<div class="modal-backdrop"><div class="modal ${narrow ? "modal-narrow" : ""}">${content}</div></div>`;
     const backdrop = $(".modal-backdrop", root);
+    const modal = $(".modal", root);
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("tabindex", "-1");
+    const heading = $("h2", modal);
+    if (heading) {
+      if (!heading.id) {
+        heading.id = "modal-title";
+      }
+      modal.setAttribute("aria-labelledby", heading.id);
+    } else {
+      modal.setAttribute("aria-label", "Dialog");
+    }
+    modal.addEventListener("input", markModalDirty);
+    modal.addEventListener("change", markModalDirty);
     backdrop.addEventListener("click", (event) => {
       if (event.target === backdrop) {
-        closeModal();
+        requestCloseModal();
       }
     });
     document.body.style.overflow = "hidden";
     escHandler = (event) => {
       if (event.key === "Escape") {
-        closeModal();
+        event.preventDefault();
+        requestCloseModal();
+        return;
+      }
+      if (event.key !== "Tab") {
+        return;
+      }
+      const focusable = $$('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])', modal)
+        .filter((element) => element.getClientRects().length > 0);
+      if (!focusable.length) {
+        event.preventDefault();
+        modal.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === modal)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", escHandler);
+
+    const visibleFields = $$("input:not([disabled]):not([type=hidden]), textarea:not([disabled]), select:not([disabled])", modal)
+      .filter((element) => element.getClientRects().length > 0);
+    const initialFocus = visibleFields[0] || $(".modal-body .btn, .modal-foot .btn-primary, .modal-foot .btn", modal) || modal;
+    setTimeout(() => {
+      if (initialFocus && initialFocus.isConnected) {
+        initialFocus.focus({ preventScroll: true });
+      }
+    }, 0);
   }
 
-  function closeModal() {
+  function closeModal({ restoreFocus = true } = {}) {
     const root = $("#modal-root");
     if (twitchImportTimer) {
       clearTimeout(twitchImportTimer);
       twitchImportTimer = null;
+    }
+    if (webhookInspectTimer) {
+      clearTimeout(webhookInspectTimer);
+      webhookInspectTimer = null;
     }
     if (twitchImportState) {
       const importID = twitchImportState.id;
@@ -2144,6 +2484,11 @@
     previewSequence++;
     routePreviewSequence++;
     lastFocusedField = null;
+    const restore = lastActiveElement;
+    lastActiveElement = null;
+    if (restoreFocus && restore && restore.isConnected) {
+      restore.focus({ preventScroll: true });
+    }
   }
 
   function openWebhookModal(webhookId = "", { duplicate = false } = {}) {
@@ -2177,13 +2522,13 @@
         <div><h2>${modalTitle}</h2><p>${modalSubtitle}</p></div>
         <button class="modal-close" data-action="close-modal" aria-label="Close">${icon("x")}</button>
       </div>
-      <form id="webhook-form" data-webhook-id="${existing?.id || ""}">
+      <form id="webhook-form" data-dirty-guard data-webhook-id="${existing?.id || ""}">
         <div class="modal-body">
           <div class="modal-split">
             <div class="form-grid">
               <label class="field">
                 <span class="field-label">Label</span>
-                <input id="wh-label" class="input" value="${escapeHTML(labelValue)}" placeholder="Community #live" autocomplete="off">
+                <input id="wh-label" class="input" maxlength="60" value="${escapeHTML(labelValue)}" placeholder="Community #live" autocomplete="off">
                 <span class="field-hint">This is what you see when choosing where alerts go.</span>
               </label>
               <label class="field">
@@ -2240,6 +2585,10 @@
 
               <div class="settings-section">
                 <div class="field-label" style="margin-bottom:7px">Message content</div>
+                <div class="preset-row">
+                  <span class="field-label">Style presets</span>
+                  ${TEMPLATE_PRESETS.map((preset) => `<button type="button" class="placeholder-chip" data-action="apply-template-preset" data-preset="${escapeHTML(preset.id)}">${escapeHTML(preset.label)}</button>`).join("")}
+                </div>
                 <textarea id="tpl-content" class="textarea" maxlength="${MAX.content}" placeholder="🔴 **{streamer}** is live on Twitch!">${escapeHTML(template.content || "")}</textarea>
                 <div class="field-label" style="margin-top:6px"><span>Discord message text</span><span class="counter" id="count-content">0/${MAX.content}</span></div>
                 <div class="placeholder-row" style="margin-top:7px">
@@ -2372,7 +2721,7 @@
             <button type="button" class="btn btn-ghost" data-action="import-template">${icon("upload")} Import</button>
             <input id="template-import" type="file" accept="application/json,.json" style="display:none">
             ${existing ? `<button type="button" class="btn btn-ghost" data-action="duplicate-webhook" data-webhook="${existing.id}">${icon("copy")} Duplicate</button>` : ""}
-            ${existing ? `<button type="button" class="btn btn-ghost" data-action="test-webhook" data-webhook="${existing.id}">${icon("send")} Send test</button>` : ""}
+            <button type="button" class="btn btn-ghost" data-action="test-webhook-draft">${icon("send")} Send test</button>
             <button type="submit" class="btn btn-primary">${icon("check")} ${existing ? "Save destination" : "Add destination"}</button>
           </div>
         </div>
@@ -2508,7 +2857,7 @@
         <div><h2>Route template</h2><p>${escapeHTML(channel.display_name || channel.login)} → ${escapeHTML(webhook.label)}. This only changes this route.</p></div>
         <button class="modal-close" data-action="close-modal" aria-label="Close">${icon("x")}</button>
       </div>
-      <form id="route-template-form" data-channel-id="${channel.id}" data-webhook-id="${webhook.id}">
+      <form id="route-template-form" data-dirty-guard data-channel-id="${channel.id}" data-webhook-id="${webhook.id}">
         <div class="modal-body">
           <div class="modal-split">
             <div class="form-grid">
@@ -2803,6 +3152,10 @@
     });
     updateCounters();
     schedulePreview();
+    const modal = $(".modal");
+    if (modal) {
+      modal.dataset.dirty = "true";
+    }
   }
 
   function updateCounters() {
@@ -2989,15 +3342,35 @@
   }
 
   function discordMarkdown(value) {
+    const codeBlocks = [];
+    const inlineCode = [];
     let text = escapeHTML(value || "");
+
+    text = text.replace(/```([\s\S]*?)```/g, (_, code) => {
+      const token = `\u0000CB${codeBlocks.length}\u0000`;
+      codeBlocks.push(`<pre class="discord-code">${code.replace(/^\n+|\n+$/g, "")}</pre>`);
+      return token;
+    });
+    text = text.replace(/`([^`\n]+)`/g, (_, code) => {
+      const token = `\u0000IC${inlineCode.length}\u0000`;
+      inlineCode.push(`<code class="discord-inline-code">${code}</code>`);
+      return token;
+    });
+
+    text = text.replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>");
     text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    text = text.replace(/__([^_]+)__/g, "<u>$1</u>");
     text = text.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    text = text.replace(/~~([^~]+)~~/g, "<s>$1</s>");
+    text = text.replace(/\|\|([^|\n]+)\|\|/g, '<span class="discord-spoiler" tabindex="0" title="Spoiler">$1</span>');
     text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
     text = text.replace(/&lt;t:(\d+):([RrFfDdTt])&gt;/g, (_, unix, style) => formatDiscordTimestamp(unix, style));
     text = text.replace(/&lt;@&(\d+)&gt;/g, '<span class="discord-mention">@role</span>');
     text = text.replace(/&lt;@!?(\d+)&gt;/g, '<span class="discord-mention">@user</span>');
     text = text.replace(/(^|[\s(])@(everyone|here)\b/gi, '$1<span class="discord-mention">@$2</span>');
-    return text.replace(/\n/g, "<br>");
+    text = text.replace(/\n/g, "<br>");
+    text = text.replace(/\u0000IC(\d+)\u0000/g, (_, index) => inlineCode[Number(index)] || "");
+    return text.replace(/\u0000CB(\d+)\u0000/g, (_, index) => codeBlocks[Number(index)] || "");
   }
 
   function openFiltersModal(channelId) {
@@ -3016,7 +3389,7 @@
         <div><h2>Alert filters</h2><p>Decide when ${escapeHTML(channel.display_name || channel.login)} should post. Live status still updates when an alert is skipped.</p></div>
         <button class="modal-close" data-action="close-modal" aria-label="Close">${icon("x")}</button>
       </div>
-      <form id="filters-form" data-channel-id="${channel.id}">
+      <form id="filters-form" data-dirty-guard data-channel-id="${channel.id}">
         <div class="modal-body">
           <div class="form-grid two">
             <label class="field">
@@ -3124,7 +3497,7 @@
         <div><h2>Discord ping</h2><p>Optional. Associate ${escapeHTML(channel.display_name || channel.login)} with a Discord user ID.</p></div>
         <button class="modal-close" data-action="close-modal" aria-label="Close">${icon("x")}</button>
       </div>
-      <form id="discord-id-form" data-channel-id="${channel.id}">
+      <form id="discord-id-form" data-dirty-guard data-channel-id="${channel.id}">
         <div class="modal-body">
           <label class="field">
             <span class="field-label">Discord user ID</span>
@@ -3263,7 +3636,7 @@
         <div><h2>Import follows</h2><p>Bring your Twitch follows in without sharing a password or Twitch token.</p></div>
         <button class="modal-close" data-action="close-modal" aria-label="Close">${icon("x")}</button>
       </div>
-      <form id="import-form">
+      <form id="import-form" data-dirty-guard>
         <div class="modal-body">
           <div class="segmented" role="tablist" aria-label="Import method">
             <button type="button" class="segment" role="tab" id="import-tab-helper" aria-controls="import-panel-helper" data-action="import-tab" data-tab="helper">${icon("shield")} No sign-in</button>
@@ -3896,7 +4269,8 @@ function openSampleModal(channelId) {
     if (!state) {
       return;
     }
-    const theme = state.config.settings.theme === "dark" ? "light" : "dark";
+    const current = resolvedTheme(state.config.settings.theme);
+    const theme = current === "dark" ? "light" : "dark";
     state.config.settings.theme = theme;
     applyTheme(theme);
     try {
@@ -3955,7 +4329,7 @@ function openSampleModal(channelId) {
     switch (action) {
       case "close-modal":
       case "universal-close":
-        closeModal();
+        requestCloseModal();
         break;
       case "go-add-streamer":
         switchView("streamers", true);
@@ -3990,6 +4364,22 @@ function openSampleModal(channelId) {
         syncStreamerToolbarState();
         renderStreamerResults();
         break;
+      case "toggle-matrix-column": {
+        const webhookID = actionElement.dataset.webhook;
+        const assign = actionElement.dataset.assign !== "false";
+        const channelIDs = filteredStreamerChannels().map((channel) => channel.id);
+        await applyMatrixBulk(assign ? "assign" : "unassign", channelIDs, webhookID ? [webhookID] : []);
+        break;
+      }
+      case "toggle-matrix-row": {
+        const channel = channelById(actionElement.dataset.channel);
+        const webhooks = state?.config?.webhooks || [];
+        const assign = actionElement.dataset.assign !== "false";
+        if (channel && webhooks.length) {
+          await applyMatrixBulk(assign ? "assign" : "unassign", [channel.id], webhooks.map((webhook) => webhook.id));
+        }
+        break;
+      }
       case "select-visible-streamers":
         selectVisibleStreamers();
         break;
@@ -4067,6 +4457,19 @@ function openSampleModal(channelId) {
       case "check-all":
         await triggerCheck();
         break;
+      case "toggle-pause": {
+        actionElement.disabled = true;
+        try {
+          state = await api("/api/pause", { method: "POST", body: {} });
+          render();
+          toast(state.config.settings.paused ? "Scheduled checks paused." : "Scheduled checks resumed.", "info");
+        } catch (error) {
+          toast(error.message, "error");
+        } finally {
+          actionElement.disabled = false;
+        }
+        break;
+      }
       case "check-channel": {
         const channelId = actionElement.dataset.channel;
         try {
@@ -4107,9 +4510,51 @@ function openSampleModal(channelId) {
       case "duplicate-webhook":
         openWebhookModal(actionElement.dataset.webhook, { duplicate: true });
         break;
+      case "apply-template-preset": {
+        const preset = TEMPLATE_PRESETS.find((item) => item.id === actionElement.dataset.preset);
+        if (!preset) {
+          break;
+        }
+        const current = readTemplate();
+        fillTemplate({
+          ...current,
+          ...preset.template,
+          ping_streamer: current.ping_streamer,
+          ping_roles: current.ping_roles,
+          allow_everyone: current.allow_everyone,
+        });
+        toast(`${preset.label} preset applied.`, "info");
+        break;
+      }
       case "insert-placeholder":
         insertPlaceholder(actionElement.dataset.token);
         break;
+      case "test-webhook-draft": {
+        const url = $("#wh-url")?.value.trim() || "";
+        if (!url) {
+          toast("Enter a Discord webhook URL first.", "error");
+          $("#wh-url")?.focus();
+          break;
+        }
+        actionElement.disabled = true;
+        try {
+          await api("/api/webhooks/test", {
+            method: "POST",
+            body: {
+              url,
+              username: $("#wh-username")?.value.trim() || "",
+              avatar_url: $("#wh-avatar")?.value.trim() || "",
+              thread_id: $("#wh-thread")?.value.trim() || "",
+            },
+          });
+          toast("Test message posted to the URL in this editor.", "success");
+        } catch (error) {
+          toast(error.message, "error");
+        } finally {
+          actionElement.disabled = false;
+        }
+        break;
+      }
       case "test-webhook": {
         const webhookId = actionElement.dataset.webhook;
         if (!webhookId) {
@@ -4227,12 +4672,18 @@ function openSampleModal(channelId) {
       case "refresh-history":
         refreshHistory();
         break;
+      case "export-history":
+        window.location.href = historyExportURL();
+        break;
       case "clear-history":
         await clearHistory();
         break;
       case "reset-history-filters":
-        historyFilters = { kind: "", level: "", channel_id: "", search: "" };
+        historyFilters = { kind: "", level: "", channel_id: "", webhook_id: "", search: "" };
         refreshHistory();
+        break;
+      case "load-more-history":
+        await loadHistory({ append: true });
         break;
       case "open-data-folder":
         try {
@@ -4304,8 +4755,8 @@ function openSampleModal(channelId) {
       await toggleMatrixCell(target);
       return;
     }
-    if (target.id === "history-kind" || target.id === "history-level" || target.id === "history-channel") {
-      const field = { "history-kind": "kind", "history-level": "level", "history-channel": "channel_id" }[target.id];
+    if (target.id === "history-kind" || target.id === "history-level" || target.id === "history-channel" || target.id === "history-destination") {
+      const field = { "history-kind": "kind", "history-level": "level", "history-channel": "channel_id", "history-destination": "webhook_id" }[target.id];
       historyFilters[field] = target.value;
       refreshHistory();
       return;
@@ -4696,6 +5147,15 @@ function openSampleModal(channelId) {
       }
     } catch {
       // Ignore storage restrictions.
+    }
+    try {
+      window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+        if (state?.config?.settings?.theme === "system") {
+          applyTheme("system");
+        }
+      });
+    } catch {
+      // Older browsers may not support matchMedia listeners.
     }
     document.addEventListener("click", handleGlobalClick);
     document.addEventListener("change", handleChange);

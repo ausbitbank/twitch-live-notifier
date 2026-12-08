@@ -312,10 +312,17 @@ The Windows job renders manifests with the installer SHA-256 and uploads
 [packaging/winget/README.md](../packaging/winget/README.md) for the submission
 steps.
 
-## Update checks
+## Update checks and verified auto-update
 
-The app checks the latest GitHub release once a day and from the Settings card.
-It reports the current version, latest version, download link, and release notes
-link. It does **not** silently replace its own binary. A self-replacing updater
-should only be enabled after signed artifacts and signature verification are in
-place.
+The app checks the latest GitHub release after startup and every 24 hours when
+**Settings → Check GitHub for updates** is enabled. A check only reports status.
+When the install target is writable, **Install update** downloads the release
+asset, verifies its SHA-256 checksum (and an optional pinned Ed25519 manifest
+signature), preflights the binary, swaps it, and restarts with the same
+arguments. The previous binary or bundle is kept as `<name>.old` for rollback.
+
+System packages, read-only installs, and Docker show a guided manual/package
+manager path instead of replacing files in place. Windows Authenticode and macOS
+notarization remain separate from the update checksum and manifest signature.
+See [auto-update.md](auto-update.md) for the full install flow, platform
+behavior, and signing-key setup.

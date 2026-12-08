@@ -17,11 +17,16 @@ if ! command -v "$winres" >/dev/null 2>&1; then
 	exit 1
 fi
 
+version="${VERSION:-$(sed -n 's/.*Version = "\(.*\)"/\1/p' version.go)}"
+rendered="$(mktemp winres/.winres-XXXXXX.json)"
+trap 'rm -f "$rendered"' EXIT
+bash tools/render-winres.sh "$version" > "$rendered"
+
 "$winres" make \
-	--in winres/winres.json \
+	--in "$rendered" \
 	--arch amd64 \
 	--out rsrc \
-	--product-version "${VERSION:-2.2.0}" \
-	--file-version "${VERSION:-2.2.0}"
+	--product-version "$version" \
+	--file-version "$version"
 
 echo "Regenerated app icon, web artwork, and rsrc_windows_amd64.syso"

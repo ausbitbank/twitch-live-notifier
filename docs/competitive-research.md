@@ -1,7 +1,7 @@
 # Competitive research: Twitch → Discord alerts
 
 - **Research date:** 2026-11-26
-- **Product version reviewed:** 2.5.0
+- **Product version reviewed:** 2.6.0
 - **Scope:** Twitch live alerts for Discord communities, not general-purpose Discord bots.
 
 ## Method

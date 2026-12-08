@@ -26,9 +26,10 @@ const (
 )
 
 var (
-	// defaultTwitchOAuthClientID is empty in source checkouts. Release builds
-	// set it to the project's registered public Twitch application. Client IDs
-	// are public identifiers; a public client has no secret.
+	// defaultTwitchOAuthClientID is empty in source checkouts. Builds can set
+	// it with -X main.defaultTwitchOAuthClientID=... or the runtime
+	// TWITCH_LIVE_CLIENT_ID environment variable. An empty value disables the
+	// optional device-code follows import. A public client has no secret.
 	defaultTwitchOAuthClientID = ""
 
 	twitchOAuthBaseURL = "https://id.twitch.tv"

@@ -39,6 +39,7 @@ type UpdateStatus struct {
 	UpdateAvailable bool   `json:"update_available"`
 	ReleaseURL      string `json:"release_url,omitempty"`
 	DownloadURL     string `json:"download_url,omitempty"`
+	ReleaseNotes    string `json:"release_notes,omitempty"`
 	PublishedAt     string `json:"published_at,omitempty"`
 	CheckedAt       string `json:"checked_at,omitempty"`
 	Error           string `json:"error,omitempty"`
@@ -63,6 +64,7 @@ type githubRelease struct {
 	TagName     string        `json:"tag_name"`
 	HTMLURL     string        `json:"html_url"`
 	PublishedAt string        `json:"published_at"`
+	Body        string        `json:"body"`
 	Assets      []githubAsset `json:"assets"`
 }
 
@@ -168,6 +170,7 @@ func (a *App) CheckForUpdates(ctx context.Context) UpdateStatus {
 
 	status.LatestVersion = strings.TrimPrefix(latest, "v")
 	status.ReleaseURL = release.HTMLURL
+	status.ReleaseNotes = truncateText(strings.TrimSpace(release.Body), 12000)
 	status.PublishedAt = release.PublishedAt
 	status.UpdateAvailable = compareVersions(status.LatestVersion, Version) > 0
 

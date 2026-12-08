@@ -7,10 +7,10 @@ context.
 
 - **Local path:** `/mnt/arty/twitch-live-notifier`
 - **GitHub:** <https://github.com/ausbitbank/twitch-live-notifier>
-- **Current version:** 2.5.0
-- **Current release:** <https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.5.0>
+- **Current version:** 2.6.0
+- **Current release:** <https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.6.0>
 - **Next focus:** free OSS signing application (SignPath Foundation/OSSign),
-  signed installer rollout, and v2.6 planning.
+  signed installer rollout, and v2.7 planning.
 - **Branch:** `main`
 - **License:** MIT
 
@@ -77,7 +77,7 @@ Core promises:
 | `update_restart.go` | Restart-child wait and relaunch environment |
 | `update_key.go` | Optional pinned Ed25519 manifest verification |
 | `server_update.go` | `GET/POST /api/updates/install` |
-| `history.go` | Persisted delivery-history log and filters |
+| `history.go` | Persisted delivery-history log, filters, summaries, and CSV export |
 | `diagnostics.go` | Redacted support bundle and `DiagnosticsJSON` |
 | `server_history.go` | `/api/history` and `/api/diagnostics` |
 | `server_webhook_inspect.go` | Non-secret webhook metadata for onboarding labels |
@@ -98,7 +98,7 @@ Core promises:
 | `web/` | Embedded dashboard (`index.html`, `app.js`, `styles.css`, icon, mascot) plus the no-login follows helper/bookmarklet |
 | `Dockerfile` | Multi-stage amd64/arm64 image with healthcheck |
 | `docker-compose.yml` | Persistent volume, loopback port, timezone, restart policy |
-| `winres/` | Icon PNGs and Windows version/manifest source |
+| `winres/` | Icon PNGs and the Windows version/manifest template rendered per release |
 | `docs/` | Screenshots, Docker/signing guides, competitive research, roadmap, this hand-off |
 | `packaging/windows/` | Inno Setup script, installer/signing PowerShell |
 | `packaging/macos/` | `.app` bundle, launcher, Info.plist, sign/notarize script |
@@ -109,6 +109,8 @@ Core promises:
 | `build-linux.sh` | Native Linux dashboard binary |
 | `build-macos.sh` | macOS dashboard binaries plus `.app` bundles |
 | `tools/generate-resources.sh` | Regenerate icons, web artwork, `.syso` |
+| `tools/render-winres.sh` | Render `winres/winres.json` for a release version |
+| `tests/ui/` | Playwright dashboard smoke test and its Node entry point |
 
 ## Current runtime behavior
 
@@ -170,10 +172,17 @@ Core promises:
   system packages show a guided/manual path.
 - Update checks can be disabled in Settings; the app still works offline.
 - Delivery outcomes (posts, edits, cleanup, skips, errors) are persisted in
-  `delivery-history.json` (1,000 entries) and exposed in the History view.
+  `delivery-history.json` (1,000 entries) and exposed in the History view, CSV
+  export, and a 24-hour Overview summary.
+- Settings theme accepts `dark`, `light`, or `system`; System follows the
+  operating system appearance.
   Diagnostics are redacted and available from Settings or `--doctor`.
 - First-run onboarding tracks destination, streamer, routing, test/sample, and
   first-check steps in the dashboard.
+- The sidebar pause button toggles scheduled monitoring without disabling manual
+  checks.
+- The routing matrix has per-row and per-column All/Clear controls that reuse
+  the bulk channel-action endpoint.
 - Import accepts a pasted list, saved HTML, JSON/CSV, or the no-login browser
   helper, up to 2,000 unique logins per request.
 - Per-streamer filters evaluate game/title rules, minimum viewers, delay,
@@ -202,12 +211,14 @@ Core promises:
   `POST /api/twitch/imports/{id}/import`, `DELETE /api/twitch/imports/{id}`
   (optional device-code follows import).
 - `GET /api/history`, `DELETE /api/history` (delivery history).
+- `GET /api/history/export` (filtered CSV export).
 - `GET /api/diagnostics` (redacted support bundle).
 - `PUT /api/channels/{id}/destinations` (routing).
 - `PUT /api/channels/{id}/destinations/{webhookID}` (route template override).
 - `POST /api/webhooks`, `PUT/DELETE /api/webhooks/{id}` (label, URL, roles,
   template, identity, thread, buttons, update interval, cleanup, enabled).
-- `POST /api/webhooks/{id}/test`.
+- `POST /api/webhooks/{id}/test`, `POST /api/webhooks/test` (saved or draft URL,
+  identity, and thread).
 - `POST /api/webhooks/inspect` (non-secret webhook metadata for label
   suggestions).
 - `POST /api/preview` (template, channel, label, role IDs, identity, buttons,
@@ -218,6 +229,7 @@ Core promises:
 - `GET /api/updates` (cached status + install job), `POST /api/updates/check`
   (manual check), `POST/GET /api/updates/install` (start/poll install).
 - `POST /api/check`, `PUT /api/settings`, `/api/open-data-folder`, `/api/quit`.
+- `POST /api/pause` (toggle scheduled checks; manual checks still work).
 - Browser dashboard at `http://127.0.0.1:8787/` (falls back to the next port).
   `--listen` binds an explicit address; Docker uses `0.0.0.0:8787` internally.
 
@@ -241,6 +253,11 @@ go test ./...
 go vet ./...
 GOOS=windows GOARCH=amd64 go vet ./...
 go test -race ./...
+
+# Dashboard UI smoke test (dev only)
+npm ci
+npx playwright install chromium
+npm run test:ui
 
 # Builds
 ./build.sh          # Windows exe into dist/
@@ -283,6 +300,8 @@ TwitchLiveNotifier.exe --doctor
 - Release workflow:
   - runs tests,
   - installs `go-winres`,
+  - renders `winres/winres.json` for the tag and optionally injects
+    `TWITCH_LIVE_CLIENT_ID` from a repository variable into binaries and Docker,
   - builds Windows, Linux amd64/arm64, and macOS binaries,
   - builds Linux `.deb` and AppImage packages,
   - builds macOS `.app` bundles,
@@ -295,7 +314,7 @@ TwitchLiveNotifier.exe --doctor
   - builds and pushes `linux/amd64` + `linux/arm64` images to GHCR,
   - generates `update-manifest.json` for self-update and optionally signs it
     when `UPDATE_SIGNING_KEY` is configured.
-- Current tag: `v2.5.0`.
+- Current tag: `v2.6.0`.
 
 ## Known constraints
 
@@ -324,6 +343,9 @@ TwitchLiveNotifier.exe --doctor
   shipped in v2.3. Installers/packages, update checks, and rate-limit hardening
   shipped in v2.4. No-login import, batched polling, verified auto-update,
   bulk routing, onboarding, and delivery diagnostics shipped in v2.5.
+  Dashboard insights, CSV history export, message presets, richer previews,
+  quick pause/resume, matrix All/Clear controls, and UI smoke tests shipped in
+  v2.6.
 
 ## Do not regress
 
@@ -362,10 +384,10 @@ We are continuing work on Twitch Live to Discord at
 /mnt/arty/twitch-live-notifier. Read README.md, docs/project-context.md,
 docs/competitive-research.md, docs/roadmap.md, docs/twitch-import.md,
 docs/auto-update.md, and docs/diagnostics.md first. The current release is
-v2.5.0 on main.
+v2.6.0 on main.
 
-Next focus: verify the published v2.5.0 assets, then the free OSS signing
-application (SignPath Foundation or OSSign), signed installer rollout, and v2.6
+Next focus: verify the published v2.6.0 assets, then the free OSS signing
+application (SignPath Foundation or OSSign), signed installer rollout, and v2.7
 planning. Keep unsigned builds and checks passing while signing credentials are
 absent.
 

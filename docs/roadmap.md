@@ -1,18 +1,18 @@
 # Roadmap
 
-- **Latest published release:** 2.5.0
-- **Development baseline:** `main` after v2.5.0
+- **Latest published release:** 2.6.0
+- **Development baseline:** `main` after v2.6.0
 - **Research input:** [competitive-research.md](competitive-research.md)
 
 ## Current status
 
 | | |
 | --- | --- |
-| Latest published release | [v2.5.0](https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.5.0) |
-| `main` branch | Post-v2.5.0; CI green |
-| Next release | v2.6.0 / future focus |
-| Active focus | Free OSS signing, signed installers, v2.6 planning |
-| Shipped in v2.5.0 | No-login follows import, batched polling, verified auto-update, bulk routing, onboarding, delivery history/diagnostics |
+| Latest published release | [v2.6.0](https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.6.0) |
+| `main` branch | Post-v2.6.0; CI green |
+| Next release | v2.7.0 / future focus |
+| Active focus | Free OSS signing, signed installers, v2.7 planning |
+| Shipped in v2.6.0 | Delivery insights, CSV history export, message presets, richer previews, quick pause/resume, matrix bulk controls, UI smoke tests |
 
 ## Product principles
 
@@ -318,6 +318,23 @@ Acceptance criteria:
 - First-run setup checklist, webhook label suggestion, clearer empty states.
 - Persisted delivery history with filters and Discord message links.
 - Redacted diagnostics via Settings, `GET /api/diagnostics`, and `--doctor`.
+
+## v2.6 — Dashboard polish and release confidence
+
+**Shipped in 2.6.0.**
+
+- Delivery insights for the last 24 hours, plus destination-filtered history
+  and incremental loading.
+- CSV history export with spreadsheet-formula protection.
+- Hype, Minimal, and Cozy message presets.
+- Richer Discord previews with spoilers, underline, strikethrough, and code.
+- System theme, quick sidebar pause/resume, live card thumbnails, and an
+  update-available indicator.
+- Routing matrix per-row and per-column All/Clear controls.
+- Draft webhook testing, unsaved-change guards, and keyboard focus polish.
+- Playwright dashboard smoke tests in CI.
+- Release-time Windows resource rendering and optional Twitch client-ID
+  injection.
 
 ## v3.0 — Reach and advanced modes
 

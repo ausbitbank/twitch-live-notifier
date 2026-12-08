@@ -76,6 +76,30 @@ jobs:
       - name: Build Docker image
         run: docker build -t twitch-live-notifier:ci .
 
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install UI test dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Dashboard UI smoke test
+        run: npm run test:ui
+
   windows-package:
     runs-on: windows-latest
     steps:

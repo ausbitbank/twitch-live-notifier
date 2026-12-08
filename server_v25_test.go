@@ -17,6 +17,7 @@ func TestV25RoutesAreRegistered(t *testing.T) {
 		"/follows-helper",
 		"/static/follows-bookmarklet.js",
 		"/api/history",
+		"/api/history/export",
 		"/api/diagnostics",
 		"/api/updates/install",
 	} {

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // registerHistoryRoutes wires the delivery-history and diagnostics endpoints.
@@ -17,13 +18,9 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 
 	mux.HandleFunc("GET /api/history", func(w http.ResponseWriter, r *http.Request) {
 		limit := historyLimit(r.URL.Query().Get("limit"))
-		filters := DeliveryFilters{
-			Kind:      r.URL.Query().Get("kind"),
-			Level:     r.URL.Query().Get("level"),
-			ChannelID: r.URL.Query().Get("channel_id"),
-			Query:     firstNonEmpty(r.URL.Query().Get("q"), r.URL.Query().Get("query"), r.URL.Query().Get("search")),
-		}
-		entries, total := appHistoryResolver(app).List(limit, filters)
+		offset := historyOffset(r.URL.Query().Get("offset"))
+		filters := historyFilters(r)
+		entries, total := appHistoryResolver(app).ListOffset(limit, offset, filters)
 		if entries == nil {
 			entries = []DeliveryRecord{}
 		}
@@ -31,7 +28,25 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 			"entries": entries,
 			"total":   total,
 			"limit":   limit,
+			"offset":  offset,
 		})
+	})
+
+	mux.HandleFunc("GET /api/history/export", func(w http.ResponseWriter, r *http.Request) {
+		if format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format"))); format != "" && format != "csv" {
+			writeAPIError(w, http.StatusBadRequest, errors.New("the history export format must be csv"))
+			return
+		}
+		entries, _ := appHistoryResolver(app).List(maxHistoryListLimit, historyFilters(r))
+		data, err := HistoryCSV(entries)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, errors.New("could not build the history export"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", "attachment; filename=\"twitch-live-history-"+time.Now().Format("20060102-150405")+".csv\"")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(data)
 	})
 
 	mux.HandleFunc("DELETE /api/history", func(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +65,31 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 	mux.HandleFunc("GET /api/diagnostics", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, buildDiagnostics(app, appHistoryResolver(app)))
 	})
+}
+
+// historyFilters reads the shared filter parameters used by the list and
+// export endpoints.
+func historyFilters(r *http.Request) DeliveryFilters {
+	return DeliveryFilters{
+		Kind:      r.URL.Query().Get("kind"),
+		Level:     r.URL.Query().Get("level"),
+		ChannelID: r.URL.Query().Get("channel_id"),
+		WebhookID: r.URL.Query().Get("webhook_id"),
+		Query:     firstNonEmpty(r.URL.Query().Get("q"), r.URL.Query().Get("query"), r.URL.Query().Get("search")),
+	}
+}
+
+// historyOffset parses the offset query parameter for incremental history
+// loading. Negative or invalid offsets start from the newest record.
+func historyOffset(raw string) int {
+	offset, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || offset < 0 {
+		return 0
+	}
+	if offset > maxHistoryListLimit {
+		return maxHistoryListLimit
+	}
+	return offset
 }
 
 // historyLimit parses the limit query parameter, falling back to the dashboard

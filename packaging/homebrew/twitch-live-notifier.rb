@@ -9,7 +9,8 @@ class TwitchLiveNotifier < Formula
   depends_on "go" => :build
 
   def install
-    ldflags = "-s -w -X main.Version=#{version}"
+    client_id = ENV["TWITCH_LIVE_CLIENT_ID"].to_s
+    ldflags = "-s -w -X main.Version=#{version} -X main.defaultTwitchOAuthClientID=#{client_id}"
     system "go", "build", "-trimpath", "-buildvcs=false",
            "-ldflags", ldflags,
            "-o", bin/"TwitchLiveNotifier", "."

@@ -51,6 +51,7 @@ type State struct {
 	DashboardTokenSet     bool                     `json:"dashboard_token_set"`
 	Update                UpdateStatus             `json:"update"`
 	TwitchConnectEnabled  bool                     `json:"twitch_connect_enabled"`
+	DeliverySummary       DeliverySummary          `json:"delivery_summary"`
 }
 
 type CheckSummary struct {
@@ -1019,6 +1020,10 @@ func (a *App) State() State {
 	}
 	dashboardTokenSet := cfg.Settings.DashboardTokenHash != ""
 	cfg.Settings.DashboardTokenHash = ""
+	summary := DeliverySummary{WindowHours: 24}
+	if a.history != nil {
+		summary = a.history.Summary(time.Now(), 24*time.Hour)
+	}
 	return State{
 		Version:               Version,
 		Config:                cfg,
@@ -1035,10 +1040,18 @@ func (a *App) State() State {
 		DashboardTokenSet:     dashboardTokenSet,
 		Update:                update,
 		TwitchConnectEnabled:  twitchOAuthClientID() != "",
+		DeliverySummary:       summary,
 	}
 }
 
 func (a *App) AddChannel(loginInput string) (Channel, error) {
+	return a.AddChannelContext(context.Background(), loginInput)
+}
+
+// AddChannelContext validates a login, fetches its public profile, and appends
+// it. The request context lets a slow or cancelled dashboard request stop
+// waiting without leaving a partial channel behind.
+func (a *App) AddChannelContext(ctx context.Context, loginInput string) (Channel, error) {
 	login, err := normalizeTwitchLogin(loginInput)
 	if err != nil {
 		return Channel{}, err
@@ -1052,7 +1065,7 @@ func (a *App) AddChannel(loginInput string) (Channel, error) {
 	webhooks := append([]Webhook(nil), a.cfg.Webhooks...)
 	a.mu.RUnlock()
 
-	user, err := fetchTwitchChannel(login)
+	user, err := fetchTwitchChannelContext(ctx, login)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -1461,6 +1474,12 @@ func (a *App) RemoveWebhook(id string) error {
 }
 
 func (a *App) TestWebhook(id string) (discordPostResult, error) {
+	return a.TestWebhookContext(context.Background(), id)
+}
+
+// TestWebhookContext posts a test message using the destination's saved URL,
+// identity, and thread target.
+func (a *App) TestWebhookContext(ctx context.Context, id string) (discordPostResult, error) {
 	a.mu.RLock()
 	index := a.webhookIndexLocked(id)
 	if index < 0 {
@@ -1473,7 +1492,7 @@ func (a *App) TestWebhook(id string) (discordPostResult, error) {
 	payload := buildTestWebhookPayload(time.Now())
 	payload.Username = webhook.Username
 	payload.AvatarURL = webhook.AvatarURL
-	result, err := postDiscordContextWithOptions(context.Background(), webhook.URL, payload, discordWebhookOptions{ThreadID: webhook.ThreadID})
+	result, err := postDiscordContextWithOptions(ctx, webhook.URL, payload, discordWebhookOptions{ThreadID: webhook.ThreadID})
 	if err != nil {
 		a.recordWebhookFailure(webhook.ID, err)
 		a.addActivity("error", fmt.Sprintf("Webhook test for %s failed: %v", webhook.Label, err))
@@ -1500,7 +1519,35 @@ func (a *App) TestWebhook(id string) (discordPostResult, error) {
 	return result, nil
 }
 
+// TestWebhookDraftContext posts a test using the values currently in the
+// destination editor. It validates the same URL, identity, and thread rules as
+// a saved destination but does not need the destination to exist yet.
+func (a *App) TestWebhookDraftContext(ctx context.Context, rawURL, username, avatarURL, threadID string) (discordPostResult, error) {
+	webhookURL, err := normalizeWebhookURL(rawURL)
+	if err != nil {
+		return discordPostResult{}, err
+	}
+	name, avatar, err := normalizeWebhookIdentity(username, avatarURL)
+	if err != nil {
+		return discordPostResult{}, err
+	}
+	thread, err := normalizeThreadID(threadID)
+	if err != nil {
+		return discordPostResult{}, err
+	}
+	payload := buildTestWebhookPayload(time.Now())
+	payload.Username = name
+	payload.AvatarURL = avatar
+	return postDiscordContextWithOptions(ctx, webhookURL, payload, discordWebhookOptions{ThreadID: thread})
+}
+
 func (a *App) SendSample(channelID string, webhookIDs []string) (int, error) {
+	return a.SendSampleContext(context.Background(), channelID, webhookIDs)
+}
+
+// SendSampleContext posts a clearly marked last-stream sample to the selected
+// destinations. The context bounds the Twitch lookup and Discord posts.
+func (a *App) SendSampleContext(ctx context.Context, channelID string, webhookIDs []string) (int, error) {
 	a.mu.RLock()
 	channelIndex := a.channelIndexLocked(channelID)
 	if channelIndex < 0 {
@@ -1520,7 +1567,7 @@ func (a *App) SendSample(channelID string, webhookIDs []string) (int, error) {
 		return 0, errors.New("choose at least one destination")
 	}
 
-	user, err := fetchTwitchChannel(channel.Login)
+	user, err := fetchTwitchChannelContext(ctx, channel.Login)
 	if err != nil {
 		return 0, err
 	}
@@ -1543,7 +1590,7 @@ func (a *App) SendSample(channelID string, webhookIDs []string) (int, error) {
 				break
 			}
 		}
-		if _, err := postDiscordContextWithOptions(context.Background(), webhook.URL, buildPayloadForDestination(*webhook, destination, info, now, true), discordWebhookOptions{ThreadID: webhook.ThreadID}); err != nil {
+		if _, err := postDiscordContextWithOptions(ctx, webhook.URL, buildPayloadForDestination(*webhook, destination, info, now, true), discordWebhookOptions{ThreadID: webhook.ThreadID}); err != nil {
 			a.recordWebhookFailure(webhook.ID, err)
 			a.addActivity("error", fmt.Sprintf("Sample post to %s failed: %v", webhook.Label, err))
 			record := deliveryRecordFor(channel, *webhook, info)
@@ -1668,7 +1715,7 @@ func (a *App) UpdateSettings(settings Settings) error {
 	if settings.PollSeconds > 3600 {
 		settings.PollSeconds = 3600
 	}
-	if settings.Theme != "light" {
+	if settings.Theme != "light" && settings.Theme != "system" {
 		settings.Theme = "dark"
 	}
 

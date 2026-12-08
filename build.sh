@@ -2,14 +2,15 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
-version="${VERSION:-2.2.0}"
+version="${VERSION:-$(sed -n 's/.*Version = "\(.*\)"/\1/p' version.go)}"
 rm -rf dist/docs
 mkdir -p dist/docs
 
+client_id="${TWITCH_LIVE_CLIENT_ID:-}"
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build \
 	-trimpath \
 	-buildvcs=false \
-	-ldflags "-s -w -H=windowsgui -buildid= -X main.Version=${version}" \
+	-ldflags "-s -w -H=windowsgui -buildid= -X main.Version=${version} -X main.defaultTwitchOAuthClientID=${client_id}" \
 	-o dist/TwitchLiveNotifier.exe .
 
 cp README.md LICENSE dist/

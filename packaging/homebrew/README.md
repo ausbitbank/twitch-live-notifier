@@ -15,12 +15,20 @@ brew services start twitch-live-notifier
 open http://127.0.0.1:8787/
 ```
 
+To include the optional device-code follows import in the locally built
+binary, set the public Twitch client ID while installing:
+
+```bash
+TWITCH_LIVE_CLIENT_ID=your-public-client-id \
+  brew install --build-from-source ./packaging/homebrew/twitch-live-notifier.rb
+```
+
 Render a formula for a release after downloading the GitHub source tarball:
 
 ```bash
 curl -L -o /tmp/twitch-live-notifier.tar.gz \
-  https://github.com/ausbitbank/twitch-live-notifier/archive/refs/tags/v2.4.0.tar.gz
-packaging/homebrew/render.sh 2.4.0 /tmp/twitch-live-notifier.tar.gz
+  https://github.com/ausbitbank/twitch-live-notifier/archive/refs/tags/v2.6.0.tar.gz
+packaging/homebrew/render.sh 2.6.0 /tmp/twitch-live-notifier.tar.gz
 ```
 
 Copy the rendered file into a tap repository as

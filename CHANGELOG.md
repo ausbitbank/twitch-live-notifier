@@ -1,5 +1,51 @@
 # Changelog
 
+## 2.6.0 - 2026-12-08
+
+### Usability
+
+- Settings now offers the documented 30-second check interval, and intervals
+  under a minute are labelled in seconds.
+- The data folder button is available on Linux and macOS, not only Windows.
+- Webhook testing now uses the URL, identity, and thread currently in the
+  destination editor, so a destination can be tested before it is saved.
+- Added a **Last 24 hours** delivery insights card on the Overview with posts,
+  success rate, skips, errors, and the top streamer/destination.
+- Added CSV export for the currently filtered delivery history, plus
+  destination filtering and incremental **Load more**.
+- Added **All**/**Clear** controls to the routing matrix for quickly routing or
+  unrouting a whole destination column or streamer row.
+- Added a quick pause/resume button to the sidebar.
+- Live cards now include the Twitch thumbnail with a viewer overlay.
+- The sidebar version highlights when an update is available.
+- Added **Hype**, **Minimal**, and **Cozy** destination presets.
+- The Discord preview now renders underline, strikethrough, spoilers, inline
+  code, and fenced code blocks.
+- Added a System theme option that follows the operating system appearance.
+- Update cards can show the latest release notes inline before installing.
+- Added a Duplicate action directly on destination cards.
+- Modal dialogs now expose proper dialog semantics, trap keyboard focus, restore
+  focus to the opener, warn before discarding unsaved edits, and announce
+  status/toast changes to assistive technology.
+- Added visible keyboard focus rings for links, buttons, inputs, selects,
+  textareas, and switches. Navigation marks the active page with `aria-current`.
+- Add-streamer, webhook-test, and sample requests honor dashboard request
+  cancellation with bounded server timeouts.
+- The sidebar no longer mentions a tray on platforms that do not have one.
+- Added a committed Playwright dashboard smoke test and CI job.
+
+### Documentation and build hygiene
+
+- Build scripts derive their default version from `version.go`, and
+  `build-macos.sh` reports the actual binary path.
+- Windows resource versions are rendered from the release tag, eliminating a
+  manual `winres.json` bump.
+- Release binaries and Docker images can include an optional public
+  `TWITCH_LIVE_CLIENT_ID` from a repository variable.
+- Clarified verified auto-update, the follows-import client ID requirement,
+  Docker image publication, and the full HTTP API list.
+- Updated Windows resource metadata and packaging examples for 2.5.0.
+
 ## 2.5.0 - 2026-11-26
 
 ### Streamer import without a Twitch sign-in

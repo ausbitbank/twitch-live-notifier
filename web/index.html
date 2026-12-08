@@ -45,8 +45,9 @@
       </nav>
 
       <div class="sidebar-card">
-        <div class="monitor-pill" id="monitor-pill"><span class="dot"></span><span>Loading…</span></div>
-        <p>Close this browser tab anytime — alerts keep running from the tray.</p>
+        <div class="monitor-pill" id="monitor-pill" role="status" aria-live="polite"><span class="dot"></span><span>Loading…</span></div>
+        <p>Close this browser tab anytime — the app keeps checking in the background.</p>
+        <button class="btn btn-small btn-ghost monitor-action" id="monitor-toggle" type="button" data-action="toggle-pause">Pause</button>
       </div>
 
       <div class="sidebar-footer">
@@ -54,7 +55,7 @@
           <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
         </button>
-        <span class="version" id="app-version">v2.4.0</span>
+        <span class="version" id="app-version">v…</span>
       </div>
     </aside>
 
@@ -75,7 +76,7 @@
     </main>
   </div>
 
-  <div class="toast-root" id="toast-root"></div>
+  <div class="toast-root" id="toast-root" aria-live="polite" aria-atomic="false"></div>
   <div id="modal-root"></div>
   <script src="/static/app.js"></script>
 </body>

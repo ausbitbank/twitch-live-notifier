@@ -3,13 +3,17 @@
 FROM --platform=$BUILDPLATFORM golang:1.22-alpine AS build
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
+ARG VERSION=""
+ARG TWITCH_LIVE_CLIENT_ID=""
 WORKDIR /src
 COPY go.mod ./
 COPY *.go ./
 COPY web ./web
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+RUN ldflags="-s -w -X main.defaultTwitchOAuthClientID=${TWITCH_LIVE_CLIENT_ID}"; \
+    if [ -n "${VERSION}" ]; then ldflags="${ldflags} -X main.Version=${VERSION}"; fi; \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -buildvcs=false \
-    -ldflags "-s -w" \
+    -ldflags "${ldflags}" \
     -o /out/TwitchLiveNotifier .
 
 FROM alpine:3.20

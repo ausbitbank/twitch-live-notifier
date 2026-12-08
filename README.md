@@ -49,8 +49,8 @@
 
 > [!NOTE]
 > **Downloads:** The buttons open the latest published release. The Windows
-> installer, portable ZIP, Linux packages, macOS app bundles, and Docker image
-> are attached to each release.
+> installer, portable ZIP, Linux packages, macOS app bundles, and checksums are
+> attached to each release. Docker images are published separately to GHCR.
 
 ## Why this exists
 
@@ -281,14 +281,15 @@ minimum is 30 seconds. Very short streams can still be missed by polling.
 | | |
 | --- | --- |
 | **Latest published release** | [GitHub Releases](https://github.com/ausbitbank/twitch-live-notifier/releases/latest) — the release badge above shows the current tag |
-| **`main` branch** | Post-v2.5.0; CI is green |
-| **Next release** | v2.6.0 / future focus |
+| **`main` branch** | Post-v2.6.0; CI is green |
+| **Next release** | v2.7.0 / future focus |
 | **Roadmap** | [docs/roadmap.md](docs/roadmap.md) |
 | **Changelog** | [CHANGELOG.md](CHANGELOG.md) |
 
 The latest release includes no-login follows import, batched Twitch checks,
-checksum-verified auto-update, bulk streamer routing, first-run onboarding,
-delivery history, and redacted diagnostics.
+checksum-verified auto-update with inline release notes, bulk streamer routing
+and matrix controls, first-run onboarding, delivery insights/history with CSV
+export, message presets, and redacted diagnostics.
 
 ## Feature list
 
@@ -309,16 +310,21 @@ Features are in the latest release or on `main`.
   ID is configured.
 - Search, filter, and sort streamers; multi-select for bulk enable, disable,
   delete, assign, and unassign.
-- A streamer × destination routing matrix for fast bulk routing.
+- A streamer × destination routing matrix with per-row and per-column **All**/**Clear** controls.
 - Add destinations by paste-in Discord webhook URL; the label can be suggested
   from Discord's webhook metadata.
-- Test a webhook, send a last-stream sample, or run a check immediately.
+- Duplicate a destination from its card or the editor.
+- Test a saved webhook or the URL, identity, and thread currently in the
+  destination editor; send a last-stream sample or run a check immediately.
 
 ### Messages and Discord
 
 - Per-destination message content, embed title, description, footer, colour,
   author, image, game, viewers, and live-time fields.
 - Live Discord-style preview using real channel data when available.
+- One-click **Hype**, **Minimal**, and **Cozy** message presets.
+- Preview renders bold, italic, underline, strikethrough, spoilers, inline code,
+  code blocks, links, timestamps, and mentions.
 - Placeholders for streamer, title, game, URL, VOD, thumbnail, viewers, start
   time, live duration, destination label, and channel login.
 - Conditional fallbacks such as `{game|Just Chatting}`.
@@ -383,10 +389,17 @@ Features are in the latest release or on `main`.
 - First-run setup checklist for destination, streamer, routing, test/sample, and
   first check.
 - Persisted delivery history for posts, edits, cleanup, skips, and errors, with
-  filters and Discord message links.
+  action, level, streamer, and destination filters, incremental **Load more**,
+  Discord message links, and CSV export.
+- Last-24-hours delivery insights on the Overview: posts, success rate,
+  skipped deliveries, errors, and top streamer/destination.
 - Redacted diagnostics via Settings, `GET /api/diagnostics`, or `--doctor`. See
   [Delivery history and diagnostics](docs/diagnostics.md).
 - Checksum-verified in-app auto-update with progress, restart, and rollback.
+  Release notes appear inline in Settings.
+- Dark, light, or system theme.
+- Quick pause/resume from the sidebar; manual checks still work while paused.
+- Live cards show the current Twitch thumbnail, game, viewers, and stream title.
 - Windows detached update helper; Linux raw/AppImage in-place updates; macOS
   bundle swap; guided paths for `.deb`, system packages, and Docker.
 - Optional Ed25519 signature pinning for the release manifest.
@@ -629,13 +642,28 @@ Save it as `~/Library/LaunchAgents/com.twitch-live-to-discord.plist`, then run
 - `POST /api/channels/{id}/check`, `/sample` — immediate check or sample post.
 - `PUT /api/channels/{id}/destinations` — destination routing.
 - `PUT /api/channels/{id}/destinations/{webhookID}` — route template override.
+- `POST /api/channels/import`, `POST /api/channels/bulk-action` — paste/file
+  import and bulk enable/disable/delete/assign/unassign.
+- `POST /api/channels/bulk` — legacy paste-only import.
+- `GET /follows-helper`, `POST /api/twitch/imports` — local follows helper and
+  optional device-code import.
+- `GET/POST/DELETE /api/twitch/imports/{id}`, `POST /api/twitch/imports/{id}/import`
+  — poll, cancel, or add an optional Twitch follows import.
+- `GET/DELETE /api/history` — delivery history.
+- `GET /api/history/export` — filtered delivery history as CSV.
+- `GET /api/diagnostics` — redacted support bundle.
 - `POST /api/webhooks`, `PUT/DELETE /api/webhooks/{id}` — destinations.
-- `POST /api/webhooks/{id}/test` — test a webhook.
+- `POST /api/webhooks/{id}/test` — test a saved webhook.
+- `POST /api/webhooks/test` — test the URL, identity, and thread currently in the
+  destination editor.
+- `POST /api/webhooks/inspect` — non-secret webhook metadata for label hints.
 - `POST /api/preview` — render a template preview.
 - `GET /api/updates`, `POST /api/updates/check` — update status.
+- `GET/POST /api/updates/install` — poll or start the in-app update.
 - `GET /api/config/export`, `POST /api/config/import` — backups.
 - `PUT /api/dashboard-token` — optional API token.
-- `POST /api/check`, `PUT /api/settings`, `/api/open-data-folder`, `/api/quit`.
+- `POST /api/check`, `POST /api/pause`, `PUT /api/settings`,
+  `/api/open-data-folder`, `/api/quit`.
 
 </details>
 
@@ -662,14 +690,14 @@ Packages:
 
 ```bash
 # Linux .deb / AppImage (AppImage needs appimagetool)
-./packaging/linux/build-deb.sh 2.5.0
-APPIMAGETOOL=/path/to/appimagetool ./packaging/linux/build-appimage.sh 2.5.0
+./packaging/linux/build-deb.sh 2.6.0
+APPIMAGETOOL=/path/to/appimagetool ./packaging/linux/build-appimage.sh 2.6.0
 
 # macOS .app bundle
-./packaging/macos/build-app.sh 2.5.0 arm64 dist/TwitchLiveNotifier-macos-arm64
+./packaging/macos/build-app.sh 2.6.0 arm64 dist/TwitchLiveNotifier-macos-arm64
 
 # Windows installer (on Windows, with Inno Setup 6)
-.\packaging\windows\build-installer.ps1 -Version 2.5.0
+.\packaging\windows\build-installer.ps1 -Version 2.6.0
 ```
 
 Docker:
@@ -685,6 +713,19 @@ macOS `.app` bundles, winget manifests, and multi-arch GHCR images. See
 
 Regenerate icons, web artwork, and Windows resources with
 `./tools/generate-resources.sh` (requires `go-winres` and ImageMagick).
+
+Dashboard UI smoke tests (optional, development only):
+
+```bash
+npm ci
+npx playwright install chromium
+npm run test:ui
+```
+
+The smoke test builds the app, starts a temporary dashboard on a random
+loopback port with a throwaway settings file, and checks the dashboard shell,
+the 30-second interval option, modal focus, the unsaved-changes guard, and focus
+restoration.
 
 </details>
 

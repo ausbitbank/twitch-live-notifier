@@ -1,0 +1,161 @@
+import { chromium } from "playwright";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const port = server.address().port;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForHealth(url, timeoutMs = 30000) {
+  const started = Date.now();
+  let lastError = null;
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) {
+        return;
+      }
+      lastError = new Error(`health endpoint returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw lastError || new Error("dashboard did not become healthy");
+}
+
+async function main() {
+  const workDir = await mkdtemp(path.join(tmpdir(), "twitch-live-ui-"));
+  const executable = path.join(workDir, process.platform === "win32" ? "app.exe" : "app");
+  const configPath = path.join(workDir, "config.json");
+  const port = await freePort();
+  const baseURL = `http://127.0.0.1:${port}`;
+  let server = null;
+  let browser = null;
+
+  try {
+    execFileSync("go", ["build", "-trimpath", "-buildvcs=false", "-o", executable, "."], {
+      cwd: root,
+      stdio: "inherit",
+    });
+
+    server = spawn(executable, ["--serve", "--listen", `127.0.0.1:${port}`, "--config", configPath], {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let serverLog = "";
+    server.stdout.on("data", (chunk) => { serverLog += chunk.toString(); });
+    server.stderr.on("data", (chunk) => { serverLog += chunk.toString(); });
+    server.on("exit", (code) => {
+      if (code && code !== 0) {
+        console.error(`dashboard exited with ${code}\n${serverLog}`);
+      }
+    });
+
+    await waitForHealth(`${baseURL}/healthz`);
+
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(baseURL, { waitUntil: "networkidle" });
+
+    assert((await page.title()) === "Twitch Live to Discord", "unexpected dashboard title");
+    assert(
+      (await page.locator('[data-view="overview"][aria-current="page"]').count()) === 1,
+      "overview navigation is not marked as the current page",
+    );
+
+    await page.locator("#monitor-toggle").click();
+    await page.waitForFunction(() => document.querySelector("#monitor-toggle")?.textContent === "Resume");
+    await page.locator("#monitor-toggle").click();
+    await page.waitForFunction(() => document.querySelector("#monitor-toggle")?.textContent === "Pause");
+
+    await page.locator('[data-view="settings"]').click();
+    const intervalOption = page.locator('#settings-interval option[value="30"]');
+    await intervalOption.waitFor({ state: "attached" });
+    assert(
+      (await intervalOption.textContent()).trim() === "30 sec",
+      "the 30-second check interval is missing or mislabelled",
+    );
+    assert(
+      (await page.locator('#settings-theme option[value="system"]').count()) === 1,
+      "the System theme option is missing",
+    );
+
+    await page.locator('[data-view="destinations"]').click();
+    const addDestination = page.locator('#top-actions [data-action="add-destination"]');
+    await addDestination.click();
+    const modal = page.locator('[role="dialog"][aria-modal="true"]');
+    await modal.waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === "wh-label");
+
+    await page.locator('[data-action="apply-template-preset"][data-preset="minimal"]').click();
+    assert(
+      (await page.locator("#tpl-content").inputValue()).includes("{streamer}"),
+      "the Minimal template preset did not update the message",
+    );
+
+    await page.locator("#wh-label").fill("Unsaved dashboard test");
+    let acceptDialog = false;
+    page.on("dialog", async (dialog) => {
+      if (acceptDialog) {
+        await dialog.accept();
+      } else {
+        await dialog.dismiss();
+      }
+    });
+
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    assert(await modal.isVisible(), "dismissing the unsaved-changes prompt should keep the modal open");
+
+    acceptDialog = true;
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "hidden" });
+    assert(
+      (await page.evaluate(() => document.activeElement?.dataset?.action)) === "add-destination",
+      "focus was not restored to the Add destination button",
+    );
+
+    console.log("Dashboard UI smoke passed: shell, quick pause, 30-second interval, system theme, preset, dialog focus, unsaved guard, focus restore.");
+  } finally {
+    if (browser) {
+      await browser.close();
+    }
+    if (server) {
+      server.kill("SIGTERM");
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 1000);
+        server.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

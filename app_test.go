@@ -68,6 +68,32 @@ func newTestApp(t *testing.T) *App {
 	return app
 }
 
+func TestTestWebhookDraftValidatesInput(t *testing.T) {
+	app := newTestApp(t)
+	const validURL = "https://discord.com/api/webhooks/123456789012345678/abcdefghij"
+	cases := []struct {
+		name     string
+		url      string
+		username string
+		avatar   string
+		thread   string
+	}{
+		{name: "missing URL", url: ""},
+		{name: "wrong host", url: "https://example.com/api/webhooks/123456789012345678/abcdefghij"},
+		{name: "insecure URL", url: "http://discord.com/api/webhooks/123456789012345678/abcdefghij"},
+		{name: "avatar scheme", url: validURL, avatar: "javascript:alert(1)"},
+		{name: "thread ID", url: validURL, thread: "not-a-thread"},
+		{name: "long username", url: validURL, username: strings.Repeat("x", 81)},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if _, err := app.TestWebhookDraftContext(context.Background(), testCase.url, testCase.username, testCase.avatar, testCase.thread); err == nil {
+				t.Fatal("TestWebhookDraftContext accepted invalid input")
+			}
+		})
+	}
+}
+
 func injectWebhook(t *testing.T, app *App, label, rawURL string) Webhook {
 	t.Helper()
 	webhook := Webhook{

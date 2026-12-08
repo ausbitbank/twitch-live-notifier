@@ -476,7 +476,7 @@ func normalizeConfig(cfg *Config) {
 	if settings.PollSeconds > 3600 {
 		settings.PollSeconds = 3600
 	}
-	if settings.Theme != "light" {
+	if settings.Theme != "light" && settings.Theme != "system" {
 		settings.Theme = "dark"
 	}
 	cfg.Settings = settings

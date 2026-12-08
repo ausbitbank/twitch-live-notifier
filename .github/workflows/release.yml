@@ -38,26 +38,31 @@ jobs:
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Build binaries
+        env:
+          TWITCH_LIVE_CLIENT_ID: ${{ vars.TWITCH_LIVE_CLIENT_ID }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          go-winres make --in winres/winres.json --arch amd64 --out rsrc --product-version "$version" --file-version "$version"
+          rendered="winres/.release-winres.json"
+          trap 'rm -f "$rendered"' EXIT
+          bash tools/render-winres.sh "$version" > "$rendered"
+          go-winres make --in "$rendered" --arch amd64 --out rsrc --product-version "$version" --file-version "$version"
           mkdir -p dist
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 \
             go build -trimpath -buildvcs=false \
-            -ldflags "-s -w -H=windowsgui -buildid= -X main.Version=${version}" \
+            -ldflags "-s -w -H=windowsgui -buildid= -X main.Version=${version} -X main.defaultTwitchOAuthClientID=${TWITCH_LIVE_CLIENT_ID}" \
             -o dist/TwitchLiveNotifier.exe .
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -trimpath -buildvcs=false \
-            -ldflags "-s -w -X main.Version=${version}" \
+            -ldflags "-s -w -X main.Version=${version} -X main.defaultTwitchOAuthClientID=${TWITCH_LIVE_CLIENT_ID}" \
             -o dist/TwitchLiveNotifier-linux-amd64 .
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
             go build -trimpath -buildvcs=false \
-            -ldflags "-s -w -X main.Version=${version}" \
+            -ldflags "-s -w -X main.Version=${version} -X main.defaultTwitchOAuthClientID=${TWITCH_LIVE_CLIENT_ID}" \
             -o dist/TwitchLiveNotifier-linux-arm64 .
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=darwin GOARCH=$arch \
               go build -trimpath -buildvcs=false \
-              -ldflags "-s -w -X main.Version=${version}" \
+              -ldflags "-s -w -X main.Version=${version} -X main.defaultTwitchOAuthClientID=${TWITCH_LIVE_CLIENT_ID}" \
               -o "dist/TwitchLiveNotifier-macos-$arch" .
           done
           cp README.md LICENSE dist/
@@ -171,16 +176,20 @@ jobs:
           WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+          TWITCH_LIVE_CLIENT_ID: ${{ vars.TWITCH_LIVE_CLIENT_ID }}
         run: |
           $version = "${{ needs.release.outputs.version }}"
-          go-winres make --in winres/winres.json --arch amd64 --out rsrc --product-version $version --file-version $version
+          $winres = Join-Path (Get-Location) "winres\.release-winres.json"
+          bash tools/render-winres.sh $version > $winres
+          go-winres make --in $winres --arch amd64 --out rsrc --product-version $version --file-version $version
+          Remove-Item $winres -Force
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $env:CGO_ENABLED = "0"
           $env:GOOS = "windows"
           $env:GOARCH = "amd64"
           $env:GOAMD64 = "v1"
           go build -trimpath -buildvcs=false `
-            -ldflags "-s -w -H=windowsgui -buildid= -X main.Version=$version" `
+            -ldflags "-s -w -H=windowsgui -buildid= -X main.Version=$version -X main.defaultTwitchOAuthClientID=$env:TWITCH_LIVE_CLIENT_ID" `
             -o dist/TwitchLiveNotifier.exe .
           ./packaging/windows/build-installer.ps1 -Version $version -ExePath "dist/TwitchLiveNotifier.exe"
 
@@ -421,6 +430,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ github.ref_name }}
+            VERSION=${{ needs.release.outputs.version }}
+            TWITCH_LIVE_CLIENT_ID=${{ vars.TWITCH_LIVE_CLIENT_ID }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
