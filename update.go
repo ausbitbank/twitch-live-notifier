@@ -128,17 +128,13 @@ func (a *App) CheckForUpdates(ctx context.Context) UpdateStatus {
 	status := UpdateStatus{CurrentVersion: Version}
 	if !a.updateChecksEnabled() {
 		status.Disabled = true
-		status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		a.storeUpdateStatus(status)
-		return status
+		return a.finishUpdateStatus(status)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateAPIURL, nil)
 	if err != nil {
 		status.Error = "could not build the update request"
-		status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		a.storeUpdateStatus(status)
-		return status
+		return a.finishUpdateStatus(status)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", appName+"/"+Version)
@@ -146,32 +142,24 @@ func (a *App) CheckForUpdates(ctx context.Context) UpdateStatus {
 	response, err := updateHTTPClient.Do(req)
 	if err != nil {
 		status.Error = "could not reach GitHub: " + networkErrorText(err)
-		status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		a.storeUpdateStatus(status)
-		return status
+		return a.finishUpdateStatus(status)
 	}
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if response.StatusCode != http.StatusOK {
 		status.Error = fmt.Sprintf("GitHub returned HTTP %d", response.StatusCode)
-		status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		a.storeUpdateStatus(status)
-		return status
+		return a.finishUpdateStatus(status)
 	}
 
 	var release githubRelease
 	if err := json.Unmarshal(body, &release); err != nil {
 		status.Error = "GitHub returned an invalid release response"
-		status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		a.storeUpdateStatus(status)
-		return status
+		return a.finishUpdateStatus(status)
 	}
 	latest := strings.TrimSpace(release.TagName)
 	if latest == "" {
 		status.Error = "the latest GitHub release has no tag"
-		status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		a.storeUpdateStatus(status)
-		return status
+		return a.finishUpdateStatus(status)
 	}
 
 	status.LatestVersion = strings.TrimPrefix(latest, "v")
@@ -189,17 +177,13 @@ func (a *App) CheckForUpdates(ctx context.Context) UpdateStatus {
 		status.InstallReason = "The update could not be verified: " + assetErr.Error()
 		status.DownloadURL = status.ReleaseURL
 		status.CanSelfUpdate = false
-		status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-		a.storeUpdateStatus(status)
-		return status
+		return a.finishUpdateStatus(status)
 	}
 	applyUpdateAssetStatus(&status, target, asset)
 	if status.DownloadURL == "" {
 		status.DownloadURL = status.ReleaseURL
 	}
-	status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
-	a.storeUpdateStatus(status)
-	return status
+	return a.finishUpdateStatus(status)
 }
 
 // resolveReleaseUpdateAsset prefers update-manifest.json and falls back to the
@@ -599,30 +583,37 @@ func applyUpdateAssetStatus(status *UpdateStatus, target installTarget, asset up
 		return
 	}
 	if asset.URL == "" {
-		status.InstallMode = target.Mode
 		status.InstallReason = "No download is available for this platform yet. Open the release page to update manually."
 		return
 	}
 	if !assetCompatible(target.Mode, asset.Name) {
-		status.InstallMode = installModeGuided
-		status.InstallReason = "The release only provides an installer or package that must be run manually."
-		status.DownloadURL = asset.URL
+		status.installManual(asset.URL, "The release only provides an installer or package that must be run manually.")
 		return
 	}
 	if status.AssetSHA256 == "" {
-		status.InstallMode = installModeGuided
-		status.InstallReason = "The release has no SHA-256 checksum for this download, so automatic installation is disabled."
-		status.DownloadURL = asset.URL
+		status.installManual(asset.URL, "The release has no SHA-256 checksum for this download, so automatic installation is disabled.")
 		return
 	}
 	if !target.Writable {
-		status.InstallMode = installModeGuided
-		status.InstallReason = "The application folder is not writable. Move the app to a user-writable folder or update manually."
-		status.DownloadURL = asset.URL
+		status.installManual(asset.URL, "The application folder is not writable. Move the app to a user-writable folder or update manually.")
 		return
 	}
 	status.CanSelfUpdate = true
 	status.DownloadURL = asset.URL
+}
+
+// installManual switches the status to a guided/manual install with one reason.
+func (s *UpdateStatus) installManual(downloadURL, reason string) {
+	s.InstallMode = installModeGuided
+	s.InstallReason = reason
+	s.DownloadURL = downloadURL
+}
+
+// finishUpdateStatus stamps the check time, stores the status, and returns it.
+func (a *App) finishUpdateStatus(status UpdateStatus) UpdateStatus {
+	status.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+	a.storeUpdateStatus(status)
+	return status
 }
 
 func (a *App) storeUpdateStatus(status UpdateStatus) {

@@ -119,14 +119,7 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 
 		result, postErr := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, buildPayloadForDestination(*webhook, &destination, info, now, false), discordWebhookOptions{ThreadID: webhook.ThreadID})
 		if postErr != nil {
-			a.recordDiscordFailure(channel, *webhook, info, deliveryFailure{
-				Kind:      deliveryKindError,
-				Level:     deliveryLevelError,
-				RateKind:  deliveryKindSkipped,
-				RateLevel: deliveryLevelInfo,
-				Operation: "post to",
-				RateLabel: "by",
-			}, postErr)
+			a.recordDiscordFailure(channel, *webhook, info, postFailure(), postErr)
 			postErrors = append(postErrors, destinationError{Label: webhook.Label, Err: postErr})
 			continue
 		}
@@ -221,13 +214,7 @@ func (a *App) cleanupLiveMessages(ctx context.Context, channel Channel, webhooks
 		}
 		clear, err := a.applyCleanup(ctx, *webhook, destination, fallback, now)
 		if err != nil {
-			a.recordDiscordFailure(channel, *webhook, cleanupInfo(record, fallback), deliveryFailure{
-				Kind:      deliveryKindCleaned,
-				Level:     deliveryLevelError,
-				MessageID: record.MessageID,
-				Operation: cleanupVerb(mode) + " the live message in",
-				RateLabel: "while cleaning up the live message in",
-			}, err)
+			a.recordDiscordFailure(channel, *webhook, cleanupInfo(record, fallback), cleanupFailure(mode, record.MessageID), err)
 		} else if mode != cleanupOff {
 			a.clearDestinationRateLimit(channel.ID, webhook.ID)
 			message := "Cleaned up the live message in " + webhook.Label + "."
@@ -380,14 +367,7 @@ func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, desti
 	payload.AvatarURL = ""
 	result, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID)
 	if err != nil {
-		a.recordDiscordFailure(channel, webhook, info, deliveryFailure{
-			Kind:             deliveryKindEdited,
-			Level:            deliveryLevelError,
-			MessageID:        record.MessageID,
-			ClearOnPermanent: true,
-			Operation:        "update the live message in",
-			RateLabel:        "updating the live message in",
-		}, err)
+		a.recordDiscordFailure(channel, webhook, info, editFailure(record.MessageID), err)
 		return
 	}
 	a.clearDestinationRateLimit(channelID, webhook.ID)

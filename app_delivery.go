@@ -8,22 +8,35 @@ import (
 	"time"
 )
 
-func (a *App) markDestinationEdited(channelID, webhookID string, now time.Time) {
+// mutateDestination finds one destination under the write lock, applies fn,
+// and persists once. It reports whether the destination existed.
+func (a *App) mutateDestination(channelID, webhookID string, fn func(*Destination)) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	index := a.channelIndexLocked(channelID)
 	if index < 0 {
-		return
+		return false
 	}
 	for i := range a.cfg.Channels[index].Destinations {
 		destination := &a.cfg.Channels[index].Destinations[i]
-		if destination.WebhookID == webhookID && destination.LiveMessage != nil {
-			destination.LiveMessage.LastEditedAt = now.UTC().Format(time.RFC3339)
-			destination.RetryUntil = ""
-			_ = a.persistLocked()
+		if destination.WebhookID != webhookID {
+			continue
+		}
+		fn(destination)
+		_ = a.persistLocked()
+		return true
+	}
+	return false
+}
+
+func (a *App) markDestinationEdited(channelID, webhookID string, now time.Time) {
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+		if destination.LiveMessage == nil {
 			return
 		}
-	}
+		destination.LiveMessage.LastEditedAt = now.UTC().Format(time.RFC3339)
+		destination.RetryUntil = ""
+	})
 }
 
 func destinationRateLimited(destination Destination, now time.Time) bool {
@@ -60,54 +73,21 @@ func (a *App) markDestinationRateLimited(channelID, webhookID string, delay time
 	if delay > discordMaxDefer {
 		delay = discordMaxDefer
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	index := a.channelIndexLocked(channelID)
-	if index < 0 {
-		return
-	}
-	for i := range a.cfg.Channels[index].Destinations {
-		destination := &a.cfg.Channels[index].Destinations[i]
-		if destination.WebhookID == webhookID {
-			destination.RetryUntil = time.Now().Add(delay).UTC().Format(time.RFC3339)
-			_ = a.persistLocked()
-			return
-		}
-	}
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+		destination.RetryUntil = time.Now().Add(delay).UTC().Format(time.RFC3339)
+	})
 }
 
 func (a *App) clearDestinationRateLimit(channelID, webhookID string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	index := a.channelIndexLocked(channelID)
-	if index < 0 {
-		return
-	}
-	for i := range a.cfg.Channels[index].Destinations {
-		destination := &a.cfg.Channels[index].Destinations[i]
-		if destination.WebhookID == webhookID && destination.RetryUntil != "" {
-			destination.RetryUntil = ""
-			_ = a.persistLocked()
-			return
-		}
-	}
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+		destination.RetryUntil = ""
+	})
 }
 
 func (a *App) clearLiveMessage(channelID, webhookID string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	index := a.channelIndexLocked(channelID)
-	if index < 0 {
-		return
-	}
-	for i := range a.cfg.Channels[index].Destinations {
-		destination := &a.cfg.Channels[index].Destinations[i]
-		if destination.WebhookID == webhookID && destination.LiveMessage != nil {
-			destination.LiveMessage = nil
-			_ = a.persistLocked()
-			return
-		}
-	}
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+		destination.LiveMessage = nil
+	})
 }
 
 func (a *App) webhookAvailable(id string) bool {
@@ -148,6 +128,38 @@ type deliveryFailure struct {
 	ClearOnPermanent bool
 	Operation        string
 	RateLabel        string
+}
+
+func postFailure() deliveryFailure {
+	return deliveryFailure{
+		Kind:      deliveryKindError,
+		Level:     deliveryLevelError,
+		RateKind:  deliveryKindSkipped,
+		RateLevel: deliveryLevelInfo,
+		Operation: "post to",
+		RateLabel: "by",
+	}
+}
+
+func cleanupFailure(mode CleanupMode, messageID string) deliveryFailure {
+	return deliveryFailure{
+		Kind:      deliveryKindCleaned,
+		Level:     deliveryLevelError,
+		MessageID: messageID,
+		Operation: cleanupVerb(mode) + " the live message in",
+		RateLabel: "while cleaning up the live message in",
+	}
+}
+
+func editFailure(messageID string) deliveryFailure {
+	return deliveryFailure{
+		Kind:             deliveryKindEdited,
+		Level:            deliveryLevelError,
+		MessageID:        messageID,
+		ClearOnPermanent: true,
+		Operation:        "update the live message in",
+		RateLabel:        "updating the live message in",
+	}
 }
 
 // recordDiscordFailure applies the shared failure policy for posts, cleanups,
