@@ -1,19 +1,20 @@
 # Roadmap
 
-- **Latest published release:** 2.6.1
-- **Development baseline:** `main` after v2.6.1
+- **Latest published release:** 2.7.0
+- **Development baseline:** `main` after v2.7.0
 - **Research input:** [competitive-research.md](competitive-research.md)
 
 ## Current status
 
 | | |
 | --- | --- |
-| Latest published release | [v2.6.1](https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.6.1) |
-| `main` branch | Post-v2.6.1; CI green |
-| Next release | v2.7.0 / future focus |
-| Active focus | Free OSS signing, signed installers, v2.7 planning |
+| Latest published release | [v2.7.0](https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.7.0) |
+| `main` branch | Post-v2.7.0; CI green |
+| Next release | v2.8.0 / future focus |
+| Active focus | Free OSS signing, signed installers, v2.8 planning |
 | Shipped in v2.6.0 | Delivery insights, CSV history export, message presets, richer previews, quick pause/resume, matrix bulk controls, UI smoke tests |
 | Shipped in v2.6.1 | Windows-safe dropdowns and native controls, mobile layout fixes, skip link/reduced motion, Settings monitoring health |
+| Shipped in v2.7.0 | Routing matrix scroll retention, non-loopback dashboard token, check lifecycle and persistence fixes, internal module split |
 
 ## Product principles
 

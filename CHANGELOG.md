@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.7.0 - 2026-12-12
+
+### Dashboard
+
+- The routing matrix keeps its scroll position when the dashboard refreshes, so
+  a long streamer list no longer jumps back to the top every few seconds.
+- Bulk routing responses now use a named, typed contract and persistence errors
+  are classified consistently across the API.
+
+### Security
+
+- A dashboard exposed on a non-loopback address now generates and requires a
+  random access token instead of running unprotected.
+- Authentication throttling keys and check-trigger paths were tightened.
+
+### Reliability
+
+- Check runs are sealed once complete, preventing duplicate results from
+  overlapping checks.
+- Destination cleanup is shared between delete and bulk paths, and no-op
+  destination writes are skipped.
+- Fixed a Windows build break introduced during the module split and moved the
+  Windows secret-protector test into the extracted package.
+- The Docker build now copies the extracted `internal/` packages, so release
+  images build correctly.
+
+### Under the hood
+
+- Split app, server, update, import, secret, retry, and formatting seams into
+  focused modules and packages.
+- Added focused tests for the new modules plus Windows instance-lock and secret
+  crypto coverage.
+- Made platform-specific secret and update-helper tests run correctly on
+  Windows and Unix hosts.
+
 ## 2.6.1 - 2026-12-08
 
 ### UX and native controls
