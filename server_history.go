@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -104,19 +103,4 @@ func historyLimit(raw string) int {
 		limit = maxHistoryListLimit
 	}
 	return limit
-}
-
-// historyOriginAllowed mirrors the same-origin check used by requireLocalJSON
-// without requiring a JSON body.
-func historyOriginAllowed(w http.ResponseWriter, r *http.Request) bool {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
-		return true
-	}
-	parsed, err := url.Parse(origin)
-	if err != nil || !strings.EqualFold(parsed.Host, r.Host) {
-		writeAPIError(w, http.StatusForbidden, errors.New("cross-origin request blocked"))
-		return false
-	}
-	return true
 }

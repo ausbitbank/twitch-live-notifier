@@ -18,7 +18,7 @@ func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
 	index := a.channelIndexLocked(id)
 	if index < 0 {
 		a.mu.Unlock()
-		return errors.New("streamer not found")
+		return errChannelNotFound
 	}
 	a.cfg.Channels[index].Filters = validated
 	name := a.cfg.Channels[index].DisplayName
@@ -101,7 +101,7 @@ func (a *App) RemoveChannel(id string) error {
 	defer a.mu.Unlock()
 	index := a.channelIndexLocked(id)
 	if index < 0 {
-		return errors.New("streamer not found")
+		return errChannelNotFound
 	}
 	name := a.cfg.Channels[index].DisplayName
 	a.cfg.Channels = append(a.cfg.Channels[:index], a.cfg.Channels[index+1:]...)
@@ -118,7 +118,7 @@ func (a *App) SetChannelEnabled(id string, enabled bool) error {
 	index := a.channelIndexLocked(id)
 	if index < 0 {
 		a.mu.Unlock()
-		return errors.New("streamer not found")
+		return errChannelNotFound
 	}
 	a.cfg.Channels[index].Enabled = enabled
 	name := a.cfg.Channels[index].DisplayName
@@ -148,7 +148,7 @@ func (a *App) SetChannelDiscordID(id, rawDiscordID string) error {
 	index := a.channelIndexLocked(id)
 	if index < 0 {
 		a.mu.Unlock()
-		return errors.New("streamer not found")
+		return errChannelNotFound
 	}
 	if a.cfg.Channels[index].DiscordID == discordID {
 		a.mu.Unlock()
@@ -174,7 +174,7 @@ func (a *App) SetDestinations(channelID string, webhookIDs []string) error {
 	index := a.channelIndexLocked(channelID)
 	if index < 0 {
 		a.mu.Unlock()
-		return errors.New("streamer not found")
+		return errChannelNotFound
 	}
 
 	existing := make(map[string]Destination)
@@ -224,12 +224,12 @@ func (a *App) SetRouteTemplate(channelID, webhookID string, template *Template) 
 	channelIndex := a.channelIndexLocked(channelID)
 	if channelIndex < 0 {
 		a.mu.Unlock()
-		return errors.New("streamer not found")
+		return errChannelNotFound
 	}
 	webhookIndex := a.webhookIndexLocked(webhookID)
 	if webhookIndex < 0 {
 		a.mu.Unlock()
-		return errors.New("destination not found")
+		return errDestinationNotFound
 	}
 	found := false
 	for i := range a.cfg.Channels[channelIndex].Destinations {
@@ -318,7 +318,7 @@ func (a *App) UpdateWebhookInput(id string, input WebhookInput) (Webhook, error)
 	index := a.webhookIndexLocked(id)
 	if index < 0 {
 		a.mu.Unlock()
-		return Webhook{}, errors.New("destination not found")
+		return Webhook{}, errDestinationNotFound
 	}
 	for i, webhook := range a.cfg.Webhooks {
 		if i == index {
@@ -434,7 +434,7 @@ func (a *App) RemoveWebhook(id string) error {
 	defer a.mu.Unlock()
 	index := a.webhookIndexLocked(id)
 	if index < 0 {
-		return errors.New("destination not found")
+		return errDestinationNotFound
 	}
 	label := a.cfg.Webhooks[index].Label
 	a.cfg.Webhooks = append(a.cfg.Webhooks[:index], a.cfg.Webhooks[index+1:]...)

@@ -344,7 +344,7 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (importResponse, e
 	if added > 0 {
 		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("Imported %d streamer%s from Twitch.", added, pluralSuffix(added)))
 		if a.enableAutoCheck {
-			_, _ = a.StartCheck()
+			_ = a.StartCheck()
 		}
 	}
 
@@ -354,10 +354,15 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (importResponse, e
 	return result, nil
 }
 
-func (a *App) CancelTwitchImport(id string) {
+// CancelTwitchImport removes a session and reports whether it existed.
+func (a *App) CancelTwitchImport(id string) bool {
 	a.twitchMu.Lock()
+	defer a.twitchMu.Unlock()
+	if _, ok := a.twitchImports[id]; !ok {
+		return false
+	}
 	delete(a.twitchImports, id)
-	a.twitchMu.Unlock()
+	return true
 }
 
 // importDestinations resolves the requested destinations. An empty request
@@ -524,7 +529,7 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 	if result.Added > 0 {
 		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("Imported %d streamer%s from a list.", result.Added, pluralSuffix(result.Added)))
 		if a.enableAutoCheck {
-			_, _ = a.StartCheck()
+			_ = a.StartCheck()
 		}
 	}
 	return result, nil

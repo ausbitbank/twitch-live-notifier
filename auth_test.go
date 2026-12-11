@@ -88,3 +88,31 @@ func TestSetDashboardTokenValidationAndClear(t *testing.T) {
 		t.Fatal("token requirement survived clearing")
 	}
 }
+
+func TestDashboardAuthThrottlesFailures(t *testing.T) {
+	app := newTestApp(t)
+	if err := app.SetDashboardToken("correct horse"); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(withSecurity(withDashboardAuth(app, newDashboardHandler(app, func() {}))))
+	defer server.Close()
+
+	for i := 0; i < authFailureLimit; i++ {
+		response, err := http.Get(server.URL + "/api/state")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d, want 401", i, response.StatusCode)
+		}
+	}
+	response, err := http.Get(server.URL + "/api/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("throttled status = %d, want 429", response.StatusCode)
+	}
+}

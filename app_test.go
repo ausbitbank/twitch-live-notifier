@@ -529,9 +529,8 @@ func TestStartChannelCheck(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	app.Start(ctx)
-	started, err := app.StartChannelCheck(channel.ID)
-	if err != nil || !started {
-		t.Fatalf("StartChannelCheck = %v, %v", started, err)
+	if err := app.StartChannelCheck(channel.ID); err != nil {
+		t.Fatalf("StartChannelCheck = %v", err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for app.StateSnapshot().Checking && time.Now().Before(deadline) {

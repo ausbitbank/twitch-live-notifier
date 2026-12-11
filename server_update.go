@@ -1,9 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 )
 
@@ -32,10 +30,7 @@ func registerUpdateRoutes(mux *http.ServeMux, app *App) {
 		request := struct {
 			Restart bool `json:"restart"`
 		}{}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		decoder := json.NewDecoder(r.Body)
-		if err := decoder.Decode(&request); err != nil && !errors.Is(err, io.EOF) {
-			writeAPIError(w, http.StatusBadRequest, errors.New("invalid JSON request"))
+		if !decodeOptionalJSON(w, r, &request) {
 			return
 		}
 		manager := app.updates
@@ -49,7 +44,7 @@ func registerUpdateRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, job)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -290,9 +291,21 @@ func requireLocalJSON(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	return decodeJSONBody(w, r, target, false)
+}
+
+// decodeOptionalJSON accepts an empty body as the zero-value request.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	return decodeJSONBody(w, r, target, true)
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, target any, allowEmpty bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(target); err != nil {
+		if allowEmpty && errors.Is(err, io.EOF) {
+			return true
+		}
 		writeAPIError(w, http.StatusBadRequest, errors.New("invalid JSON request"))
 		return false
 	}
@@ -306,6 +319,18 @@ func writeJSON(w http.ResponseWriter, code int, value any) {
 	encoder := json.NewEncoder(w)
 	encoder.SetEscapeHTML(false)
 	_ = encoder.Encode(value)
+}
+
+// writeMutationError maps shared App sentinels to consistent HTTP statuses.
+func writeMutationError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errChannelNotFound), errors.Is(err, errDestinationNotFound):
+		writeAPIError(w, http.StatusNotFound, err)
+	case errors.Is(err, errCheckInProgress):
+		writeAPIError(w, http.StatusConflict, err)
+	default:
+		writeAPIError(w, http.StatusBadRequest, err)
+	}
 }
 
 func writeAPIError(w http.ResponseWriter, code int, err error) {

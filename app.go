@@ -147,7 +147,7 @@ func (a *App) Start(ctx context.Context) {
 		select {
 		case <-time.After(1500 * time.Millisecond):
 			if !a.IsPaused() {
-				_, _ = a.StartCheck()
+				_ = a.StartCheck()
 			}
 		case <-a.ctx.Done():
 		}
@@ -178,13 +178,17 @@ func (a *App) monitorLoop() {
 		case <-a.wake:
 		case <-time.After(a.pollInterval()):
 			if !a.IsPaused() {
-				_, _ = a.StartCheck()
+				_ = a.StartCheck()
 			}
 		}
 	}
 }
 
-var errCheckInProgress = errors.New("a check is already running")
+var (
+	errCheckInProgress     = errors.New("a check is already running")
+	errChannelNotFound     = errors.New("streamer not found")
+	errDestinationNotFound = errors.New("destination not found")
+)
 
 // beginCheckLocked marks a check as running. The caller holds a.mu and must
 // pair a successful call with finishCheck.
@@ -238,40 +242,40 @@ func (a *App) recordCheckResult(summary CheckSummary, err error) {
 	a.mu.Unlock()
 }
 
-// StartCheck starts an asynchronous check. It returns false with an error when
-// the app has not been started or another check is already running.
-func (a *App) StartCheck() (bool, error) {
+// StartCheck starts an asynchronous check. It returns an error when the app
+// has not been started or another check is already running.
+func (a *App) StartCheck() error {
 	a.mu.Lock()
 	if a.ctx == nil {
 		a.mu.Unlock()
-		return false, errors.New("the app has not started yet")
+		return errors.New("the app has not started yet")
 	}
 	if err := a.beginCheckLocked(); err != nil {
 		a.mu.Unlock()
-		return false, err
+		return err
 	}
 	a.mu.Unlock()
 	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
 		return a.runCheck(ctx)
 	})
-	return true, nil
+	return nil
 }
 
-func (a *App) StartChannelCheck(id string) (bool, error) {
+func (a *App) StartChannelCheck(id string) error {
 	a.mu.Lock()
 	if a.ctx == nil {
 		a.mu.Unlock()
-		return false, errors.New("the app has not started yet")
+		return errors.New("the app has not started yet")
 	}
 	if err := a.beginCheckLocked(); err != nil {
 		a.mu.Unlock()
-		return false, err
+		return err
 	}
 	index := a.channelIndexLocked(id)
 	if index < 0 {
 		a.checking = false
 		a.mu.Unlock()
-		return false, errors.New("streamer not found")
+		return errChannelNotFound
 	}
 	channel := a.cfg.Channels[index]
 	webhooks := append([]Webhook(nil), a.cfg.Webhooks...)
@@ -285,7 +289,7 @@ func (a *App) StartChannelCheck(id string) (bool, error) {
 		posted, err := a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
 		return CheckSummary{Channels: 1, Posted: posted}, err
 	})
-	return true, nil
+	return nil
 }
 
 func (a *App) RunCheckNow(ctx context.Context) (CheckSummary, error) {
@@ -477,7 +481,7 @@ func (a *App) TogglePause() (bool, error) {
 	} else {
 		a.addActivity(deliveryLevelInfo, "Monitoring resumed.")
 		if a.enableAutoCheck {
-			_, _ = a.StartCheck()
+			_ = a.StartCheck()
 		}
 	}
 	return paused, nil

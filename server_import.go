@@ -40,7 +40,7 @@ func registerImportRoutes(mux *http.ServeMux, app *App) {
 		defer cancel()
 		result, err := app.importChannelsFromRequest(ctx, request)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.StateSnapshot()})

@@ -41,7 +41,7 @@ func registerBulkRoutes(mux *http.ServeMux, app *App) {
 		}
 		result, err := app.BulkChannelAction(request.Action, request.ChannelIDs, request.WebhookIDs)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{

@@ -23,7 +23,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
 		if _, err := app.AddChannelContext(ctx, request.Login); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -46,19 +46,19 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		}
 		if request.Enabled != nil {
 			if err := app.SetChannelEnabled(r.PathValue("id"), *request.Enabled); err != nil {
-				writeAPIError(w, http.StatusBadRequest, err)
+				writeMutationError(w, err)
 				return
 			}
 		}
 		if request.DiscordID != nil {
 			if err := app.SetChannelDiscordID(r.PathValue("id"), *request.DiscordID); err != nil {
-				writeAPIError(w, http.StatusBadRequest, err)
+				writeMutationError(w, err)
 				return
 			}
 		}
 		if request.Filters != nil {
 			if err := app.SetChannelFilters(r.PathValue("id"), *request.Filters); err != nil {
-				writeAPIError(w, http.StatusBadRequest, err)
+				writeMutationError(w, err)
 				return
 			}
 		}
@@ -69,7 +69,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		if err := app.RemoveChannel(r.PathValue("id")); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -82,7 +82,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		defer cancel()
 		view, err := app.StartTwitchImport(ctx)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, view)
@@ -92,7 +92,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		defer cancel()
 		view, err := app.PollTwitchImport(ctx, r.PathValue("id"))
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, view)
@@ -109,7 +109,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		}
 		result, err := app.ImportTwitchFollows(r.PathValue("id"), request.Logins)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.StateSnapshot()})
@@ -118,19 +118,21 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		app.CancelTwitchImport(r.PathValue("id"))
+		if !app.CancelTwitchImport(r.PathValue("id")) {
+			writeAPIError(w, http.StatusNotFound, errors.New("this import expired"))
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/channels/{id}/check", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		started, err := app.StartChannelCheck(r.PathValue("id"))
-		if err != nil {
-			writeAPIError(w, http.StatusConflict, err)
+		if err := app.StartChannelCheck(r.PathValue("id")); err != nil {
+			writeMutationError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"started": started})
+		writeJSON(w, http.StatusOK, map[string]any{"started": true})
 	})
 	mux.HandleFunc("PUT /api/channels/{id}/destinations", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -143,7 +145,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		if err := app.SetDestinations(r.PathValue("id"), request.WebhookIDs); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -164,7 +166,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			template = nil
 		}
 		if err := app.SetRouteTemplate(r.PathValue("id"), r.PathValue("webhookID"), template); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -183,7 +185,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		defer cancel()
 		count, err := app.sendSampleContext(ctx, r.PathValue("id"), request.WebhookIDs)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -203,7 +205,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		if _, err := app.AddWebhookInput(request.input(true)); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -217,7 +219,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		if _, err := app.UpdateWebhookInput(r.PathValue("id"), request.input(false)); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -227,7 +229,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		if err := app.RemoveWebhook(r.PathValue("id")); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -239,7 +241,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		if _, err := app.testWebhookContext(ctx, r.PathValue("id")); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"message": "Test message posted."})
@@ -262,7 +264,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 		defer cancel()
 		result, err := app.testWebhookDraftContext(ctx, request.URL, request.Username, request.AvatarURL, request.ThreadID)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -311,12 +313,11 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		started, err := app.StartCheck()
-		if err != nil {
-			writeAPIError(w, http.StatusConflict, err)
+		if err := app.StartCheck(); err != nil {
+			writeMutationError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"started": started})
+		writeJSON(w, http.StatusOK, map[string]any{"started": true})
 	})
 
 	mux.HandleFunc("POST /api/pause", func(w http.ResponseWriter, r *http.Request) {
@@ -335,23 +336,33 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		var request struct {
-			PollSeconds        int   `json:"poll_seconds"`
-			StartAtLogin       bool  `json:"start_at_login"`
-			Paused             bool  `json:"paused"`
-			Theme              Theme `json:"theme"`
-			DisableUpdateCheck bool  `json:"disable_update_check"`
+			PollSeconds        *int   `json:"poll_seconds"`
+			StartAtLogin       *bool  `json:"start_at_login"`
+			Paused             *bool  `json:"paused"`
+			Theme              *Theme `json:"theme"`
+			DisableUpdateCheck *bool  `json:"disable_update_check"`
 		}
 		if !decodeJSON(w, r, &request) {
 			return
 		}
-		if err := app.UpdateSettings(Settings{
-			PollSeconds:        request.PollSeconds,
-			StartAtLogin:       request.StartAtLogin,
-			Paused:             request.Paused,
-			Theme:              request.Theme,
-			DisableUpdateCheck: request.DisableUpdateCheck,
-		}); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+		settings := app.ConfigSnapshot().Settings
+		if request.PollSeconds != nil {
+			settings.PollSeconds = *request.PollSeconds
+		}
+		if request.StartAtLogin != nil {
+			settings.StartAtLogin = *request.StartAtLogin
+		}
+		if request.Paused != nil {
+			settings.Paused = *request.Paused
+		}
+		if request.Theme != nil {
+			settings.Theme = *request.Theme
+		}
+		if request.DisableUpdateCheck != nil {
+			settings.DisableUpdateCheck = *request.DisableUpdateCheck
+		}
+		if err := app.UpdateSettings(settings); err != nil {
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -405,7 +416,7 @@ func registerConfigRoutes(mux *http.ServeMux, app *App, onQuit func()) {
 			return
 		}
 		if err := app.ImportConfig(data); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -422,7 +433,7 @@ func registerConfigRoutes(mux *http.ServeMux, app *App, onQuit func()) {
 			return
 		}
 		if err := app.SetDashboardToken(request.Token); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
@@ -433,7 +444,7 @@ func registerConfigRoutes(mux *http.ServeMux, app *App, onQuit func()) {
 			return
 		}
 		if err := app.OpenDataFolder(); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
+			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})

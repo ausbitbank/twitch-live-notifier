@@ -15,7 +15,7 @@ func (a *App) testWebhookContext(ctx context.Context, id string) (discordPostRes
 	index := a.webhookIndexLocked(id)
 	if index < 0 {
 		a.mu.RUnlock()
-		return discordPostResult{}, errors.New("destination not found")
+		return discordPostResult{}, errDestinationNotFound
 	}
 	webhook := a.cfg.Webhooks[index]
 	a.mu.RUnlock()
@@ -79,7 +79,7 @@ func (a *App) sendSampleContext(ctx context.Context, channelID string, webhookID
 	channelIndex := a.channelIndexLocked(channelID)
 	if channelIndex < 0 {
 		a.mu.RUnlock()
-		return 0, errors.New("streamer not found")
+		return 0, errChannelNotFound
 	}
 	channel := a.cfg.Channels[channelIndex]
 	allWebhooks := append([]Webhook(nil), a.cfg.Webhooks...)
