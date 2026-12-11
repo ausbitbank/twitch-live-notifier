@@ -44,8 +44,8 @@ func defaultEndedTemplate() Template {
 
 func normalizeCleanupSettings(cleanup CleanupSettings) CleanupSettings {
 	cleanup.Mode = CleanupMode(strings.ToLower(strings.TrimSpace(string(cleanup.Mode))))
-	if !isCleanupMode(cleanup.Mode) {
-		// Unknown values mean cleanup is disabled.
+	if !isCleanupMode(cleanup.Mode) || cleanup.Mode == cleanupAliasOff || cleanup.Mode == cleanupAliasNone {
+		// Unknown values and legacy spellings all mean cleanup is disabled.
 		cleanup.Mode = cleanupOff
 	}
 	if cleanup.Mode == cleanupEdit || cleanup.Mode == cleanupPost {
