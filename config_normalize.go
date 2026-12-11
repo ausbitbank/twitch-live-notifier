@@ -47,7 +47,7 @@ func normalizeCleanupSettings(cleanup CleanupSettings) CleanupSettings {
 	cleanup.Mode = CleanupMode(strings.ToLower(strings.TrimSpace(string(cleanup.Mode))))
 	switch cleanup.Mode {
 	case cleanupDelete, cleanupEdit, cleanupPost:
-	case cleanupOff, "off", "none":
+	case cleanupOff, cleanupLegacyOff, cleanupLegacyNone:
 		cleanup.Mode = cleanupOff
 	default:
 		cleanup.Mode = cleanupOff

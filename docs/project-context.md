@@ -47,7 +47,7 @@ Core promises:
 
 ## Stack
 
-- **Go 1.25+**, standard library only.
+- **Go 1.27+**, standard library only.
 - Embedded HTML/CSS/JS dashboard via `go:embed web`.
 - Native Win32 tray/message box code for Windows.
 - Browser dashboard and HTTP API for all platforms.
@@ -59,20 +59,31 @@ Core promises:
 | File | Responsibility |
 | --- | --- |
 | `main.go` | CLI parsing, mode dispatch, usage, `--check`, `--serve`, `--background`, `--healthcheck` |
-| `app.go` | App state, monitor loop, Twitch checks, routing, dedupe, stream lifecycle, filters, mutations, activity |
-| `config.go` | Config types, defaults, migration, validation, persistence, Discord ID/role/button normalization |
+| `app.go` | App state, lifecycle, monitor loop, check lifecycle, persistence, activity |
+| `app_check.go` | Twitch check continuation, delivery lifecycle, cleanup, live-message edits |
+| `app_config.go` | Channel and webhook mutations and validation |
+| `app_delivery.go` | Destination bookkeeping, rate-limit windows, webhook health, delivery failures |
+| `app_preview.go` | Preview, test webhook, sample delivery |
+| `config.go` | Config types, defaults, migration, load/save, Discord ID/role/button normalization |
+| `config_normalize.go` | Config and template normalization, defaults, clones |
+| `config_validate.go` | Login, webhook URL, role, button, thread and cleanup validation |
+| `config_export.go` | Backup export/import and export filename |
 | `secret.go` | Secret store, AES-GCM protection, fallback key file |
 | `secret_unix.go` | macOS Keychain / Linux libsecret key lookup and storage |
 | `secret_windows.go` | Windows DPAPI protect/unprotect |
-| `secret_config.go` | Resolve/encrypt config secrets, redacted export/import |
+| `secret_config.go` | Resolve/encrypt config secrets |
 | `twitch_oauth.go` | Device-code sign-in, Helix user/follows lookups |
 | `twitch_batch.go` | Aliased Twitch GraphQL batching with bounded concurrency |
-| `import.go` | Bulk add, follows import sessions, HTML/paste parsing, one-write imports |
+| `import.go` | Import orchestration, one-write channel mutations |
+| `import_parse.go` | HTML/paste/JSON login parsing and normalization |
+| `import_session.go` | Follow-import session views and cleanup |
 | `server_import.go` | `POST /api/channels/import` and the no-login import endpoint |
 | `server_bulk.go` | `POST /api/channels/bulk-action` and bulk channel mutations |
 | `auth.go` | Optional dashboard token hashing and API middleware |
 | `update.go` | Cached GitHub-release update check, manifest parsing, asset selection |
-| `update_manager.go` | Download/verify/apply job, progress, restart orchestration |
+| `update_manager.go` | Update job lifecycle, progress, restart orchestration |
+| `update_archive.go` | Archive extraction and safe path validation |
+| `update_fetch.go` | Download, checksum verification, preflight, install target detection |
 | `update_apply*.go` | Platform-specific binary, AppImage, Windows helper, macOS bundle swap |
 | `update_restart.go` | Restart-child wait and relaunch environment |
 | `update_key.go` | Optional pinned Ed25519 manifest verification |
@@ -84,8 +95,12 @@ Core promises:
 | `filters.go` | Per-streamer filter normalization, validation, and evaluation |
 | `health.go` | `/healthz` payload, monitor liveness rules, healthcheck CLI probe |
 | `retry.go` | Exponential backoff with jitter and context-aware retry sleeps |
-| `server.go` | Local HTTP server, JSON API, embedded dashboard, security headers, listen/health/quit |
-| `templates.go` | Placeholders, fallback syntax, custom fields, route templates, mention scoping, payload builder |
+| `server.go` | Local HTTP server, embedded dashboard, security headers, listen/health/quit |
+| `server_routes.go` | Channel, webhook, settings and config route registration |
+| `templates.go` | Placeholders, fallback syntax, custom fields, route templates, validation, rendering |
+| `discord_payload.go` | Discord payload assembly, links, allowed mentions |
+| `twitch_view.go` | Twitch profile/stream to view-model mapping |
+| `format.go` | Shared display formatting helpers |
 | `twitch.go` | Twitch public web GraphQL client with bounded retries |
 | `discord.go` | Discord webhook POST, 429 handling, payload types, error classification |
 | `discord_limiter.go` | Per-webhook proactive rate-limit buckets and deferral |
@@ -204,7 +219,6 @@ Core promises:
   `webhook_ids`).
 - `POST /api/channels/bulk-action` (enable/disable/delete/assign/unassign many
   channels).
-- `POST /api/channels/bulk` (legacy paste-only import, up to 2,000).
 - `GET /follows-helper` (local bookmarklet helper page; `/static/follows-*.js`
   assets).
 - `POST /api/twitch/imports`, `GET /api/twitch/imports/{id}`,

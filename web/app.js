@@ -4016,20 +4016,10 @@
       results.innerHTML = `<div class="import-progress"><span class="spinner dark"></span><span>Validating channels with Twitch…</span></div>`;
     }
     try {
-      let response;
-      try {
-        response = await api("/api/channels/import", {
-          method: "POST",
-          body: { text, webhook_ids: webhookIDs, source },
-        });
-      } catch (error) {
-        if (error.status === 404 || error.status === 405) {
-          // Older builds only expose the bulk endpoint. Keep them working.
-          response = await api("/api/channels/bulk", { method: "POST", body: { text } });
-        } else {
-          throw error;
-        }
-      }
+      const response = await api("/api/channels/import", {
+        method: "POST",
+        body: { text, webhook_ids: webhookIDs, source },
+      });
       if (response.state) {
         state = response.state;
       }

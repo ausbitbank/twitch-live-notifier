@@ -461,7 +461,7 @@ Features are in the latest release or on `main`.
 <details>
 <summary><strong>Architecture and runtime</strong></summary>
 
-- Go 1.25+ standard library; no Electron, Node, Python, or external runtime.
+- Go 1.27+ standard library; no Electron, Node, Python, or external runtime.
 - Embedded HTML/CSS/JS dashboard via `go:embed web`.
 - Native Win32 tray/message-box code for Windows.
 - Browser dashboard and JSON API on all platforms.
@@ -644,7 +644,6 @@ Save it as `~/Library/LaunchAgents/com.twitch-live-to-discord.plist`, then run
 - `PUT /api/channels/{id}/destinations/{webhookID}` — route template override.
 - `POST /api/channels/import`, `POST /api/channels/bulk-action` — paste/file
   import and bulk enable/disable/delete/assign/unassign.
-- `POST /api/channels/bulk` — legacy paste-only import.
 - `GET /follows-helper`, `POST /api/twitch/imports` — local follows helper and
   optional device-code import.
 - `GET/POST/DELETE /api/twitch/imports/{id}`, `POST /api/twitch/imports/{id}/import`
@@ -670,7 +669,7 @@ Save it as `~/Library/LaunchAgents/com.twitch-live-to-discord.plist`, then run
 <details>
 <summary><strong>Building and packaging</strong></summary>
 
-Requires Go 1.25 or newer.
+Requires Go 1.27 or newer.
 
 ```bash
 # Windows cross-compile

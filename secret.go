@@ -65,7 +65,10 @@ func openSecretStore(dir string) (*secretStore, error) {
 	}
 	var file secretFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, errors.New("the secrets file is not valid JSON")
+		return nil, fmt.Errorf("the secrets file is not valid JSON: %w", err)
+	}
+	if file.Version > secretStoreVersion {
+		return nil, fmt.Errorf("the secrets file was made by a newer version (schema %d)", file.Version)
 	}
 	if file.Entries != nil {
 		store.entries = file.Entries
@@ -112,7 +115,7 @@ func (s *secretStore) Save() error {
 	}
 	data, err := json.MarshalIndent(secretFile{Version: secretStoreVersion, Entries: s.entries}, "", "  ")
 	if err != nil {
-		return errors.New("could not encode secrets")
+		return fmt.Errorf("could not encode secrets: %w", err)
 	}
 	data = append(data, '\n')
 	tmp := s.path + ".tmp"
@@ -189,7 +192,7 @@ func newKeyFileProtector(dir string) (secretProtector, error) {
 			return nil, errors.New("could not create the settings folder")
 		}
 		if err := os.WriteFile(path, key, 0o600); err != nil {
-			return nil, errors.New("could not write the fallback secret key")
+			return nil, fmt.Errorf("could not write the fallback secret key: %w", err)
 		}
 	} else if err != nil {
 		return nil, fmt.Errorf("could not read the fallback secret key: %w", err)

@@ -504,7 +504,7 @@ func TestImportChannelsRejectsHugeText(t *testing.T) {
 	}
 }
 
-func TestBulkAddEndpoint(t *testing.T) {
+func TestImportEndpoint(t *testing.T) {
 	app := newTestApp(t)
 	injectWebhook(t, app, "Discord", "https://discord.com/api/webhooks/1234567890/abcdefghij")
 	server := newBulkTwitchServer(t)
@@ -513,7 +513,7 @@ func TestBulkAddEndpoint(t *testing.T) {
 	dashboard := httptest.NewServer(withSecurity(newDashboardHandler(app, func() {})))
 	defer dashboard.Close()
 
-	request, _ := http.NewRequest(http.MethodPost, dashboard.URL+"/api/channels/bulk", strings.NewReader(`{"text":"newone, missing"}`))
+	request, _ := http.NewRequest(http.MethodPost, dashboard.URL+"/api/channels/import", strings.NewReader(`{"text":"newone, missing"}`))
 	request.Header.Set("Content-Type", "application/json")
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -524,8 +524,8 @@ func TestBulkAddEndpoint(t *testing.T) {
 		t.Fatalf("status = %d", response.StatusCode)
 	}
 	var payload struct {
-		Result bulkAddResponse `json:"result"`
-		State  State           `json:"state"`
+		Result importResponse `json:"result"`
+		State  State          `json:"state"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode response: %v", err)

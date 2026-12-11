@@ -148,7 +148,7 @@ func TestFetchTwitchChannel(t *testing.T) {
 	server := newTwitchTestServer(t, liveTwitchJSON)
 	setTwitchTestURL(t, server)
 
-	user, err := fetchTwitchChannelContext(context.Background(), "https://www.twitch.tv/TestStreamer")
+	user, err := fetchTwitchChannel(context.Background(), "https://www.twitch.tv/TestStreamer")
 	if err != nil {
 		t.Fatalf("fetchTwitchChannel returned error: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestFetchTwitchChannelOffline(t *testing.T) {
 	server := newTwitchTestServer(t, offlineTwitchJSON)
 	setTwitchTestURL(t, server)
 
-	user, err := fetchTwitchChannelContext(context.Background(), "teststreamer")
+	user, err := fetchTwitchChannel(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("fetchTwitchChannel returned error: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestFetchTwitchChannelNotFound(t *testing.T) {
 	server := newTwitchTestServer(t, `{"data":{"user":null}}`)
 	setTwitchTestURL(t, server)
 
-	if _, err := fetchTwitchChannelContext(context.Background(), "nobody"); err == nil {
+	if _, err := fetchTwitchChannel(context.Background(), "nobody"); err == nil {
 		t.Fatal("fetchTwitchChannel returned nil error")
 	}
 }
@@ -192,7 +192,7 @@ func TestFetchTwitchChannelAPIError(t *testing.T) {
 	server := newTwitchTestServer(t, `{"data":null,"errors":[{"message":"service error"}]}`)
 	setTwitchTestURL(t, server)
 
-	if _, err := fetchTwitchChannelContext(context.Background(), "someone"); err == nil || !strings.Contains(err.Error(), "service error") {
+	if _, err := fetchTwitchChannel(context.Background(), "someone"); err == nil || !strings.Contains(err.Error(), "service error") {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -213,7 +213,7 @@ func TestFetchTwitchChannelRetriesServerErrors(t *testing.T) {
 	setTwitchTestURL(t, server)
 	defer server.Close()
 
-	user, err := fetchTwitchChannelContext(context.Background(), "teststreamer")
+	user, err := fetchTwitchChannel(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("fetchTwitchChannel returned error: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestFetchTwitchChannelDoesNotRetryNotFound(t *testing.T) {
 	}))
 	setTwitchTestURL(t, server)
 
-	if _, err := fetchTwitchChannelContext(context.Background(), "missing"); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := fetchTwitchChannel(context.Background(), "missing"); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("error = %v", err)
 	}
 	if calls != 1 {
@@ -267,7 +267,7 @@ func TestFetchTwitchChannelRetriesTimeouts(t *testing.T) {
 	}
 	t.Cleanup(func() { httpClient = oldClient })
 
-	_, err := fetchTwitchChannelContext(context.Background(), "teststreamer")
+	_, err := fetchTwitchChannel(context.Background(), "teststreamer")
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("error = %v", err)
 	}
@@ -294,7 +294,7 @@ func TestFetchTwitchChannelRetriesRateLimit(t *testing.T) {
 	}))
 	setTwitchTestURL(t, server)
 
-	if _, err := fetchTwitchChannelContext(context.Background(), "teststreamer"); err != nil {
+	if _, err := fetchTwitchChannel(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("fetchTwitchChannel returned error: %v", err)
 	}
 	delays := recorder.snapshot()

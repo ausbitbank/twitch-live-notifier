@@ -16,3 +16,26 @@ func TestAddUpdateRemoveWebhookInput(t *testing.T) {
 		t.Fatalf("RemoveWebhook: %v", err)
 	}
 }
+
+func TestRemoveChannelAndSetEnabled(t *testing.T) {
+	app := newTestApp(t)
+	app.mu.Lock()
+	app.cfg.Channels = []Channel{{ID: "c1", Login: "alpha", DisplayName: "Alpha", Enabled: true}}
+	app.statuses["c1"] = ChannelStatus{Live: true}
+	app.mu.Unlock()
+	if err := app.SetChannelEnabled("c1", false); err != nil {
+		t.Fatalf("SetChannelEnabled: %v", err)
+	}
+	if app.ConfigSnapshot().Channels[0].Enabled {
+		t.Fatal("channel was not disabled")
+	}
+	if err := app.RemoveChannel("c1"); err != nil {
+		t.Fatalf("RemoveChannel: %v", err)
+	}
+	if len(app.ConfigSnapshot().Channels) != 0 {
+		t.Fatal("channel was not removed")
+	}
+	if _, ok := app.DashboardState().Statuses["c1"]; ok {
+		t.Fatal("status was not removed with the channel")
+	}
+}

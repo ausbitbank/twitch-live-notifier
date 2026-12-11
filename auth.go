@@ -53,9 +53,6 @@ func (a *App) dashboardTokenValid(r *http.Request) bool {
 	}
 	token := r.Header.Get("X-Dashboard-Token")
 	if token == "" {
-		token = r.URL.Query().Get("token")
-	}
-	if token == "" {
 		return false
 	}
 	actual := hashDashboardToken(token)

@@ -459,13 +459,6 @@ func resolveUpdateAsset(release githubRelease, manifest *updateManifest, goos, g
 	return asset
 }
 
-// selectUpdateDownload keeps the historical helper available for callers that
-// only know the OS. New code should use resolveUpdateAsset for OS+arch+mode.
-func selectUpdateDownload(release githubRelease, goos string) string {
-	asset, _ := selectReleaseAsset(release, goos, runtime.GOARCH, "")
-	return asset.URL
-}
-
 func selectReleaseAsset(release githubRelease, goos, goarch, mode string) (updateAsset, bool) {
 	preferences := assetPreferences(goos, goarch, mode)
 	for _, preference := range preferences {

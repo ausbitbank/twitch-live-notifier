@@ -51,7 +51,7 @@ func (a *App) AddChannelContext(ctx context.Context, loginInput string) (Channel
 	webhooks := append([]Webhook(nil), a.cfg.Webhooks...)
 	a.mu.RUnlock()
 
-	user, err := fetchTwitchChannelContext(ctx, login)
+	user, err := fetchTwitchChannel(ctx, login)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -280,7 +280,7 @@ func (a *App) AddWebhookInput(input WebhookInput) (Webhook, error) {
 		ID:            newID(),
 		Label:         validated.Label,
 		URL:           validated.URL,
-		Enabled:       true,
+		Enabled:       validated.Enabled,
 		RoleIDs:       validated.RoleIDs,
 		Template:      validated.Template,
 		Username:      validated.Username,

@@ -125,7 +125,6 @@ forwards the variable into the container.
 | `POST` | `/api/channels/import` | Import a pasted/file list, with optional `webhook_ids` |
 | `POST` | `/api/channels/bulk-action` | Enable, disable, delete, assign, or unassign many streamers |
 | `GET` | `/follows-helper` | Local helper page with the draggable bookmarklet |
-| `POST` | `/api/channels/bulk` | Legacy paste-only import |
 | `POST` | `/api/twitch/imports` | Start the optional device-code sign-in |
 | `GET` | `/api/twitch/imports/{id}` | Poll sign-in state and load follows |
 | `POST` | `/api/twitch/imports/{id}/import` | Add the selected follows |

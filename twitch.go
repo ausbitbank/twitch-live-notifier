@@ -171,9 +171,9 @@ func newTwitchGQLBody(query string, variables any) ([]byte, error) {
 	return body, nil
 }
 
-// doTwitchGQL posts a prepared GraphQL body and normalizes transport, status,
+// postTwitchGQL posts a prepared GraphQL body and normalizes transport, status,
 // and body-read handling for both the single-channel and batch clients.
-func doTwitchGQL(ctx context.Context, body []byte, referer string) ([]byte, time.Duration, bool, error) {
+func postTwitchGQL(ctx context.Context, body []byte, referer string) ([]byte, time.Duration, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, twitchGQLURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, false, errors.New("could not prepare the Twitch request")
@@ -193,7 +193,7 @@ func doTwitchGQL(ctx context.Context, body []byte, referer string) ([]byte, time
 
 	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
-		return nil, 0, true, errors.New("could not read the Twitch response")
+		return nil, 0, true, fmt.Errorf("could not read the Twitch response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		retryAfter := retryAfterFromHeaders(resp.Header.Get("Retry-After"))
@@ -206,7 +206,7 @@ func doTwitchGQL(ctx context.Context, body []byte, referer string) ([]byte, time
 	return responseBody, 0, false, nil
 }
 
-func fetchTwitchChannelContext(ctx context.Context, login string) (*twitchUser, error) {
+func fetchTwitchChannel(ctx context.Context, login string) (*twitchUser, error) {
 	login, err := normalizeTwitchLogin(login)
 	if err != nil {
 		return nil, err
@@ -231,14 +231,14 @@ func fetchTwitchChannelAttempt(ctx context.Context, login string) (*twitchUser, 
 	if err != nil {
 		return nil, 0, false, err
 	}
-	body, retryAfter, retryable, err := doTwitchGQL(ctx, requestBody, "https://www.twitch.tv/"+login)
+	body, retryAfter, retryable, err := postTwitchGQL(ctx, requestBody, "https://www.twitch.tv/"+login)
 	if err != nil {
 		return nil, retryAfter, retryable, err
 	}
 
 	var parsed twitchGQLResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, 0, false, errors.New("Twitch returned an invalid response")
+		return nil, 0, false, fmt.Errorf("Twitch returned an invalid response: %w", err)
 	}
 	if len(parsed.Errors) > 0 {
 		message := strings.TrimSpace(parsed.Errors[0].Message)

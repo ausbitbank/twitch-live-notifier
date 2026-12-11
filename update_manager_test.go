@@ -106,3 +106,26 @@ func TestPrepareUpdatePayloadRaw(t *testing.T) {
 		t.Fatalf("prepared = %+v", prepared)
 	}
 }
+
+func TestUpdateManagerFailAndFinish(t *testing.T) {
+	manager := NewUpdateManager(func() UpdateStatus { return UpdateStatus{} })
+	manager.mu.Lock()
+	manager.active = true
+	manager.job = UpdateJob{ID: "job1"}
+	manager.mu.Unlock()
+	manager.fail("job1", "boom")
+	job := manager.Current()
+	if job.Status != updateJobError || job.Error != "boom" || manager.IsActive() {
+		t.Fatalf("failed job = %+v active=%v", job, manager.IsActive())
+	}
+
+	manager.mu.Lock()
+	manager.active = true
+	manager.job = UpdateJob{ID: "job2"}
+	manager.mu.Unlock()
+	manager.finish("job2", updateJobDone, "done")
+	job = manager.Current()
+	if job.Status != updateJobDone || job.Message != "done" || manager.IsActive() {
+		t.Fatalf("finished job = %+v active=%v", job, manager.IsActive())
+	}
+}

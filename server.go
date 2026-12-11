@@ -163,7 +163,7 @@ type webhookRequest struct {
 	Label         string           `json:"label"`
 	URL           string           `json:"url"`
 	RoleIDs       []string         `json:"role_ids"`
-	Enabled       bool             `json:"enabled"`
+	Enabled       *bool            `json:"enabled"`
 	Template      Template         `json:"template"`
 	Username      string           `json:"username"`
 	AvatarURL     string           `json:"avatar_url"`
@@ -174,9 +174,9 @@ type webhookRequest struct {
 }
 
 func (r webhookRequest) input(defaultEnabled bool) WebhookInput {
-	enabled := r.Enabled
-	if defaultEnabled {
-		enabled = true
+	enabled := defaultEnabled
+	if r.Enabled != nil {
+		enabled = *r.Enabled
 	}
 	return WebhookInput{
 		Label:         r.Label,
@@ -253,7 +253,7 @@ func withSecurity(next http.Handler) http.Handler {
 // API route, so a newly added handler cannot forget requireLocalJSON.
 func withLocalJSONGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mutating := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch
+		mutating := r.Method != http.MethodGet && r.Method != http.MethodHead
 		if mutating && strings.HasPrefix(r.URL.Path, "/api/") {
 			if !requireLocalJSON(w, r) {
 				return

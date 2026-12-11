@@ -24,7 +24,6 @@ const (
 	// request. The legacy /api/channels/bulk endpoint shares the same cap.
 	bulkImportMaxLogins    = 2000
 	bulkImportMaxTextBytes = 2 << 20
-	bulkAddMaxLogins       = bulkImportMaxLogins
 )
 
 type twitchAccountView struct {
@@ -78,17 +77,17 @@ type twitchImportSession struct {
 	Total           int
 }
 
-type bulkAddIssue struct {
+type importIssue struct {
 	Login  string `json:"login"`
 	Reason string `json:"reason"`
 }
 
-type bulkAddResponse struct {
-	Added    int            `json:"added"`
-	Assigned int            `json:"assigned"`
-	Total    int            `json:"total"`
-	Skipped  []bulkAddIssue `json:"skipped,omitempty"`
-	Failed   []bulkAddIssue `json:"failed,omitempty"`
+type importResponse struct {
+	Added    int           `json:"added"`
+	Assigned int           `json:"assigned"`
+	Total    int           `json:"total"`
+	Skipped  []importIssue `json:"skipped,omitempty"`
+	Failed   []importIssue `json:"failed,omitempty"`
 }
 
 // StartTwitchImport begins the device-code sign-in. Tokens are held in memory
@@ -271,12 +270,12 @@ func (a *App) PollTwitchImport(ctx context.Context, id string) (twitchImportView
 // ImportTwitchFollows adds the selected follows in one config write. The
 // in-memory token is already gone; the cached follows drive display names and
 // avatars.
-func (a *App) ImportTwitchFollows(id string, logins []string) (bulkAddResponse, error) {
+func (a *App) ImportTwitchFollows(id string, logins []string) (importResponse, error) {
 	a.twitchMu.Lock()
 	session := a.twitchImports[id]
 	if session == nil || session.Status != twitchImportReady {
 		a.twitchMu.Unlock()
-		return bulkAddResponse{}, errors.New("this Twitch import is not ready. Connect Twitch again")
+		return importResponse{}, errors.New("this Twitch import is not ready. Connect Twitch again")
 	}
 	records := make(map[string]twitchFollowRecord, len(session.Follows))
 	for _, record := range session.Follows {
@@ -285,19 +284,19 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (bulkAddResponse, 
 	a.twitchMu.Unlock()
 
 	if len(logins) == 0 {
-		return bulkAddResponse{}, errors.New("choose at least one streamer")
+		return importResponse{}, errors.New("choose at least one streamer")
 	}
 	if len(logins) > twitchImportMaxSelection {
-		return bulkAddResponse{}, fmt.Errorf("import at most %d streamers at a time", twitchImportMaxSelection)
+		return importResponse{}, fmt.Errorf("import at most %d streamers at a time", twitchImportMaxSelection)
 	}
 
-	result := bulkAddResponse{}
+	result := importResponse{}
 	selected := make([]twitchFollowRecord, 0, len(logins))
 	seen := make(map[string]bool, len(logins))
 	for _, raw := range logins {
 		login, err := normalizeTwitchLogin(raw)
 		if err != nil {
-			result.Failed = append(result.Failed, bulkAddIssue{Login: raw, Reason: err.Error()})
+			result.Failed = append(result.Failed, importIssue{Login: raw, Reason: err.Error()})
 			continue
 		}
 		if seen[login] {
@@ -306,7 +305,7 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (bulkAddResponse, 
 		seen[login] = true
 		record, ok := records[login]
 		if !ok {
-			result.Skipped = append(result.Skipped, bulkAddIssue{Login: login, Reason: "not in your Twitch follows"})
+			result.Skipped = append(result.Skipped, importIssue{Login: login, Reason: "not in your Twitch follows"})
 			continue
 		}
 		selected = append(selected, record)
@@ -319,7 +318,7 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (bulkAddResponse, 
 	err := a.mutateState(func(cfg *Config, _ map[string]ChannelStatus) (bool, error) {
 		for _, record := range selected {
 			if channelByLoginIn(cfg, record.Login) != nil {
-				result.Skipped = append(result.Skipped, bulkAddIssue{Login: record.Login, Reason: "already added"})
+				result.Skipped = append(result.Skipped, importIssue{Login: record.Login, Reason: "already added"})
 				continue
 			}
 			channel := Channel{
@@ -338,7 +337,7 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (bulkAddResponse, 
 		return added > 0, nil
 	})
 	if err != nil {
-		return bulkAddResponse{}, err
+		return importResponse{}, err
 	}
 
 	result.Added = added
@@ -393,9 +392,9 @@ func (a *App) importDestinations(webhookIDs []string) ([]string, bool, error) {
 	return selected, false, nil
 }
 
-// ImportChannelsRequest is the HTTP boundary shape for imports. Merging the
+// ImportChannelsFromRequest is the HTTP boundary shape for imports. Merging the
 // structured login list with the pasted blob happens here, not in handlers.
-func (a *App) ImportChannelsRequest(ctx context.Context, request importChannelsRequest) (bulkAddResponse, error) {
+func (a *App) ImportChannelsFromRequest(ctx context.Context, request importChannelsRequest) (importResponse, error) {
 	raw := append([]string(nil), request.Logins...)
 	if strings.TrimSpace(request.Text) != "" {
 		raw = append(raw, request.Text)
@@ -405,16 +404,16 @@ func (a *App) ImportChannelsRequest(ctx context.Context, request importChannelsR
 
 // ImportChannels parses a pasted list or saved HTML, validates the logins in
 // batched GraphQL requests, and appends the new channels in one config write.
-func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []string) (bulkAddResponse, error) {
+func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []string) (importResponse, error) {
 	entries, err := parseImportLogins(raw)
 	if err != nil {
-		return bulkAddResponse{}, err
+		return importResponse{}, err
 	}
 	if len(entries) == 0 {
-		return bulkAddResponse{}, errors.New("enter at least one Twitch username")
+		return importResponse{}, errors.New("enter at least one Twitch username")
 	}
 
-	result := bulkAddResponse{}
+	result := importResponse{}
 	candidates := make([]string, 0, len(entries))
 	seenLogins := make(map[string]bool, len(entries))
 	seenInvalid := make(map[string]bool, len(entries))
@@ -426,21 +425,21 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 				continue
 			}
 			seenInvalid[key] = true
-			result.Failed = append(result.Failed, bulkAddIssue{Login: strings.TrimSpace(entry), Reason: err.Error()})
+			result.Failed = append(result.Failed, importIssue{Login: strings.TrimSpace(entry), Reason: err.Error()})
 			continue
 		}
 		if seenLogins[login] {
 			continue
 		}
 		if isReservedTwitchLogin(login) {
-			result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: "that is a Twitch page, not a channel"})
+			result.Failed = append(result.Failed, importIssue{Login: login, Reason: "that is a Twitch page, not a channel"})
 			continue
 		}
 		seenLogins[login] = true
 		candidates = append(candidates, login)
 	}
 	if len(candidates) > bulkImportMaxLogins {
-		return bulkAddResponse{}, fmt.Errorf("import at most %d streamers at a time", bulkImportMaxLogins)
+		return importResponse{}, fmt.Errorf("import at most %d streamers at a time", bulkImportMaxLogins)
 	}
 	if len(candidates) == 0 {
 		if len(result.Failed) > 0 {
@@ -451,14 +450,14 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 
 	assignedWebhooks, autoAssign, err := a.importDestinations(webhookIDs)
 	if err != nil {
-		return bulkAddResponse{}, err
+		return importResponse{}, err
 	}
 
 	existing := a.channelLogins()
 	pending := make([]string, 0, len(candidates))
 	for _, login := range candidates {
 		if existing[login] {
-			result.Skipped = append(result.Skipped, bulkAddIssue{Login: login, Reason: "already added"})
+			result.Skipped = append(result.Skipped, importIssue{Login: login, Reason: "already added"})
 			continue
 		}
 		pending = append(pending, login)
@@ -477,15 +476,15 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 					if errors.Is(outcome.Err, context.Canceled) || errors.Is(outcome.Err, context.DeadlineExceeded) {
 						reason = "the import was cancelled"
 					}
-					result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: reason})
+					result.Failed = append(result.Failed, importIssue{Login: login, Reason: reason})
 					continue
 				}
 				if outcome.User == nil {
-					result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: errTwitchChannelNotFound.Error()})
+					result.Failed = append(result.Failed, importIssue{Login: login, Reason: errTwitchChannelNotFound.Error()})
 					continue
 				}
 				if channelByLoginIn(cfg, login) != nil {
-					result.Skipped = append(result.Skipped, bulkAddIssue{Login: login, Reason: "already added"})
+					result.Skipped = append(result.Skipped, importIssue{Login: login, Reason: "already added"})
 					continue
 				}
 				channel := Channel{
@@ -501,7 +500,7 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 					for _, webhookID := range assignedWebhooks {
 						channel.Destinations = append(channel.Destinations, Destination{WebhookID: webhookID})
 					}
-				} else if autoAssign {
+				} else if autoAssign && len(cfg.Webhooks) > 0 {
 					channel.Destinations = []Destination{{WebhookID: cfg.Webhooks[0].ID}}
 				}
 				if len(channel.Destinations) > 0 {
@@ -514,7 +513,7 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 			return added > 0, nil
 		})
 		if err != nil {
-			return bulkAddResponse{}, err
+			return importResponse{}, err
 		}
 
 		result.Added = added

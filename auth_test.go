@@ -47,13 +47,18 @@ func TestDashboardTokenProtectsAPI(t *testing.T) {
 		t.Fatalf("header-token status = %d", response.StatusCode)
 	}
 
-	response, err = http.Get(server.URL + "/api/state?token=correct+horse")
+	request, err = http.NewRequest(http.MethodGet, server.URL+"/api/state", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Dashboard-Token", "correct horse")
+	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("query-token status = %d", response.StatusCode)
+		t.Fatalf("header-token status = %d", response.StatusCode)
 	}
 
 	// Health checks and the dashboard shell stay reachable so Docker and the

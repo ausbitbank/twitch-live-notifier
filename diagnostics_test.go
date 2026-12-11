@@ -271,6 +271,7 @@ func TestDeliveryHistoryRoutes(t *testing.T) {
 		t.Fatalf("build request: %v", err)
 	}
 	request.Header.Set("Origin", "http://evil.example")
+	request.Header.Set("Content-Type", "application/json")
 	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatalf("cross-origin DELETE: %v", err)
@@ -285,6 +286,7 @@ func TestDeliveryHistoryRoutes(t *testing.T) {
 
 	// A same-origin (or origin-less) DELETE clears the history.
 	request, err = http.NewRequest(http.MethodDelete, server.URL+"/api/history", nil)
+	request.Header.Set("Content-Type", "application/json")
 	if err != nil {
 		t.Fatalf("build DELETE: %v", err)
 	}

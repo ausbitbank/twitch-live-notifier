@@ -38,7 +38,7 @@ func registerImportRoutes(mux *http.ServeMux, app *App) {
 
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
-		result, err := app.ImportChannelsRequest(ctx, request)
+		result, err := app.ImportChannelsFromRequest(ctx, request)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return

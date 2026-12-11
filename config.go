@@ -82,10 +82,12 @@ type LiveMessage struct {
 type CleanupMode string
 
 const (
-	cleanupOff    CleanupMode = ""
-	cleanupDelete CleanupMode = "delete"
-	cleanupEdit   CleanupMode = "edit"
-	cleanupPost   CleanupMode = "post"
+	cleanupOff        CleanupMode = ""
+	cleanupDelete     CleanupMode = "delete"
+	cleanupEdit       CleanupMode = "edit"
+	cleanupPost       CleanupMode = "post"
+	cleanupLegacyOff  CleanupMode = "off"
+	cleanupLegacyNone CleanupMode = "none"
 )
 
 // CleanupSettings controls what happens to the stored live message when a

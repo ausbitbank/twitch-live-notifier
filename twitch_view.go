@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-func streamInfoFromTwitch(user *twitchUser, live bool) StreamInfo {
+func streamInfoFromTwitch(user *twitchUser, preferLive bool) StreamInfo {
+	if user == nil {
+		return StreamInfo{}
+	}
 	login := strings.ToLower(strings.TrimSpace(user.Login))
 	if login == "" {
 		login = strings.ToLower(strings.TrimSpace(user.DisplayName))
@@ -18,9 +21,9 @@ func streamInfoFromTwitch(user *twitchUser, live bool) StreamInfo {
 		URL:       channelURLFor(user, ""),
 		VODURL:    latestVODURL(user, login),
 		AvatarURL: user.ProfileImageURL,
-		Live:      live,
+		Live:      preferLive && user.Stream != nil,
 	}
-	if live && user.Stream != nil {
+	if preferLive && user.Stream != nil {
 		stream := user.Stream
 		info.StreamID = stream.ID
 		info.Title = streamTitle(stream)

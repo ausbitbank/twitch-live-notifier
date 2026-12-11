@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -175,13 +176,22 @@ func TestSelectUpdateDownload(t *testing.T) {
 		{Name: "TwitchLiveNotifier-v2.4.0-Linux-x64.AppImage", BrowserDownloadURL: "https://example.test/linux.AppImage"},
 		{Name: "TwitchLiveNotifier-v2.4.0-macOS.tar.gz", BrowserDownloadURL: "https://example.test/mac.tar.gz"},
 	}}
-	if got := selectUpdateDownload(release, "windows"); got != "https://example.test/windows.zip" {
+	if got := mustSelectReleaseAsset(t, release, "windows"); got != "https://example.test/windows.zip" {
 		t.Fatalf("windows download = %q", got)
 	}
-	if got := selectUpdateDownload(release, "linux"); got != "https://example.test/linux.AppImage" {
+	if got := mustSelectReleaseAsset(t, release, "linux"); got != "https://example.test/linux.AppImage" {
 		t.Fatalf("linux download = %q", got)
 	}
-	if got := selectUpdateDownload(release, "darwin"); got != "https://example.test/mac.tar.gz" {
+	if got := mustSelectReleaseAsset(t, release, "darwin"); got != "https://example.test/mac.tar.gz" {
 		t.Fatalf("macOS download = %q", got)
 	}
+}
+
+func mustSelectReleaseAsset(t *testing.T, release githubRelease, goos string) string {
+	t.Helper()
+	asset, ok := selectReleaseAsset(release, goos, runtime.GOARCH, "")
+	if !ok {
+		t.Fatalf("no asset selected for %s", goos)
+	}
+	return asset.URL
 }

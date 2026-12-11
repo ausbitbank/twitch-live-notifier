@@ -158,14 +158,14 @@ func fetchTwitchBatchOnce(ctx context.Context, logins []string) (map[string]*twi
 	if err != nil {
 		return nil, 0, false, err
 	}
-	body, retryAfter, retryable, err := doTwitchGQL(ctx, requestBody, "https://www.twitch.tv/directory/following/channels")
+	body, retryAfter, retryable, err := postTwitchGQL(ctx, requestBody, "https://www.twitch.tv/directory/following/channels")
 	if err != nil {
 		return nil, retryAfter, retryable, err
 	}
 
 	var parsed twitchBatchGQLResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, 0, false, errors.New("Twitch returned an invalid response")
+		return nil, 0, false, fmt.Errorf("Twitch returned an invalid response: %w", err)
 	}
 	if len(parsed.Data) == 0 {
 		if len(parsed.Errors) > 0 {
@@ -232,7 +232,7 @@ func fetchTwitchBatchSingles(ctx context.Context, logins []string) map[string]tw
 			}
 			defer func() { <-sem }()
 
-			user, err := fetchTwitchChannelContext(ctx, login)
+			user, err := fetchTwitchChannel(ctx, login)
 			mu.Lock()
 			results[login] = twitchBatchResult{Login: login, User: user, Err: err}
 			mu.Unlock()

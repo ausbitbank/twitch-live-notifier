@@ -94,7 +94,7 @@ func (a *App) SendSampleContext(ctx context.Context, channelID string, webhookID
 		return 0, errors.New("choose at least one destination")
 	}
 
-	user, err := fetchTwitchChannelContext(ctx, channel.Login)
+	user, err := fetchTwitchChannel(ctx, channel.Login)
 	if err != nil {
 		return 0, err
 	}

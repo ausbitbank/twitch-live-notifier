@@ -28,4 +28,7 @@ func TestStreamInfoFromTwitch(t *testing.T) {
 	if channelURLFor(user, "alpha") != "https://www.twitch.tv/alpha" {
 		t.Fatalf("channelURL = %q", channelURLFor(user, "alpha"))
 	}
+	if info := streamInfoFromTwitch(nil, true); info.Live || info.Title != "" {
+		t.Fatalf("nil user produced %+v", info)
+	}
 }

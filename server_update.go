@@ -14,12 +14,12 @@ func registerUpdateRoutes(mux *http.ServeMux, app *App) {
 	mux.HandleFunc("GET /api/updates/install", func(w http.ResponseWriter, r *http.Request) {
 		manager := app.updates
 		if manager == nil {
-			writeJSON(w, http.StatusOK, map[string]string{"status": updateJobIdle})
+			writeJSON(w, http.StatusOK, UpdateJob{Status: updateJobIdle})
 			return
 		}
 		job := manager.Current()
 		if job.ID == "" && job.Status == updateJobIdle {
-			writeJSON(w, http.StatusOK, map[string]string{"status": updateJobIdle})
+			writeJSON(w, http.StatusOK, UpdateJob{Status: updateJobIdle})
 			return
 		}
 		writeJSON(w, http.StatusOK, job)

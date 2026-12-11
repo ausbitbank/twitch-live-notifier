@@ -74,23 +74,6 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		}
 		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
-	mux.HandleFunc("POST /api/channels/bulk", func(w http.ResponseWriter, r *http.Request) {
-		if !requireLocalJSON(w, r) {
-			return
-		}
-		var request importChannelsRequest
-		if !decodeJSON(w, r, &request) {
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-		defer cancel()
-		result, err := app.ImportChannelsRequest(ctx, request)
-		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.DashboardState()})
-	})
 	mux.HandleFunc("POST /api/twitch/imports", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
 			return

@@ -51,8 +51,8 @@ func TestImportChannelsEndpoint(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", status, data)
 	}
 	var payload struct {
-		Result bulkAddResponse `json:"result"`
-		State  State           `json:"state"`
+		Result importResponse `json:"result"`
+		State  State          `json:"state"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		t.Fatalf("decode response: %v", err)

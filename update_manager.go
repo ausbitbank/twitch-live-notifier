@@ -291,9 +291,6 @@ func progressPercent(written, total int64) int {
 		return 100
 	}
 	percent := int(written * 100 / total)
-	if percent < 0 {
-		return 0
-	}
 	if percent > 99 {
 		return 99
 	}

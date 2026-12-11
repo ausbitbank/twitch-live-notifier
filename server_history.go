@@ -50,9 +50,7 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 	})
 
 	mux.HandleFunc("DELETE /api/history", func(w http.ResponseWriter, r *http.Request) {
-		// Clearing history has no request body, so do not insist on a JSON
-		// Content-Type. Still block a cross-origin browser request.
-		if !historyOriginAllowed(w, r) {
+		if !requireLocalJSON(w, r) {
 			return
 		}
 		if err := app.deliveryHistoryLog().Clear(); err != nil {
