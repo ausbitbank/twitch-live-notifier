@@ -37,7 +37,7 @@ func registerBulkRoutes(mux *http.ServeMux, app *App) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"updated": result.Updated,
 			"removed": result.Removed,
-			"state":   app.State(),
+			"state":   app.DashboardState(),
 		})
 	})
 }
@@ -175,7 +175,7 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 
 	a.addActivity("info", bulkActionMessage(action, response.Updated, response.Removed, len(assignedWebhooks)))
 	if a.enableAutoCheck && (action == "enable" || action == "assign") {
-		a.TriggerCheck()
+		a.RequestCheck()
 	}
 	return response, nil
 }

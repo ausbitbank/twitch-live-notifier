@@ -132,13 +132,13 @@ func TestLiveMessageIsEditedThenDeletedOnStreamEnd(t *testing.T) {
 	}}
 	app.mu.Unlock()
 
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
 
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("first CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("first RunCheckNow returned error: %v", err)
 	}
 	posts, edits, deletes := capture.counts()
 	if posts != 1 || edits != 0 || deletes != 0 {
@@ -158,8 +158,8 @@ func TestLiveMessageIsEditedThenDeletedOnStreamEnd(t *testing.T) {
 	app.cfg.Channels[0].Destinations[0].LiveMessage.LastEditedAt = time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
 	app.mu.Unlock()
 
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("edit CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("edit RunCheckNow returned error: %v", err)
 	}
 	posts, edits, deletes = capture.counts()
 	if posts != 1 || edits != 1 || deletes != 0 {
@@ -170,16 +170,16 @@ func TestLiveMessageIsEditedThenDeletedOnStreamEnd(t *testing.T) {
 	}
 
 	// A second check immediately afterwards must respect the minimum interval.
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("interval CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("interval RunCheckNow returned error: %v", err)
 	}
 	if _, edits, _ = capture.counts(); edits != 1 {
 		t.Fatalf("edits after interval check = %d", edits)
 	}
 
 	twitchState.set(offlineTwitchJSON)
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("offline CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("offline RunCheckNow returned error: %v", err)
 	}
 	if _, _, deletes = capture.counts(); deletes != 1 {
 		t.Fatalf("deletes after stream end = %d", deletes)
@@ -189,8 +189,8 @@ func TestLiveMessageIsEditedThenDeletedOnStreamEnd(t *testing.T) {
 	}
 
 	// No further cleanup calls once the record is gone.
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("second offline CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("second offline RunCheckNow returned error: %v", err)
 	}
 	if _, _, deletes = capture.counts(); deletes != 1 {
 		t.Fatalf("deletes after second offline check = %d", deletes)
@@ -223,17 +223,17 @@ func TestStreamEndEditUsesEndedTemplateAndVOD(t *testing.T) {
 	}}
 	app.mu.Unlock()
 
-	if _, err := app.AddChannel("teststreamer"); err != nil {
+	if _, err := app.AddChannelContext(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("first CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("first RunCheckNow returned error: %v", err)
 	}
 
 	// The offline response includes an archive video id.
 	twitchState.set(`{"data":{"user":{"login":"teststreamer","displayName":"TestStreamer","profileImageURL":"https://example.com/avatar.png","stream":null,"lastBroadcast":{"id":"316308419689","title":"Karaoke time","startedAt":"2026-11-14T17:56:38Z","game":{"name":"Music"}},"videos":{"edges":[{"node":{"id":"1234567890"}}]}}}}`)
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("offline CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("offline RunCheckNow returned error: %v", err)
 	}
 
 	posts, edits, _ := capture.counts()
@@ -272,16 +272,16 @@ func TestCleanupFailureDoesNotBlockNextStream(t *testing.T) {
 		Cleanup:  CleanupSettings{Mode: cleanupDelete},
 	}}
 	app.mu.Unlock()
-	if _, err := app.AddChannel("teststreamer"); err != nil {
+	if _, err := app.AddChannelContext(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
 
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("first CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("first RunCheckNow returned error: %v", err)
 	}
 	twitchState.set(offlineTwitchJSON)
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("offline CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("offline RunCheckNow returned error: %v", err)
 	}
 	if record := app.ConfigSnapshot().Channels[0].Destinations[0].LiveMessage; record == nil {
 		t.Fatal("transient cleanup failure lost the message record")
@@ -289,8 +289,8 @@ func TestCleanupFailureDoesNotBlockNextStream(t *testing.T) {
 
 	// A new stream must post even though the old message could not be removed.
 	twitchState.set(strings.Replace(liveTwitchJSON, `"319913347671"`, `"419913347672"`, 1))
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("new stream CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("new stream RunCheckNow returned error: %v", err)
 	}
 	posts, _, deletes := capture.counts()
 	if posts != 2 {
@@ -326,18 +326,18 @@ func TestLiveEditsUseOriginalThreadAfterDestinationChange(t *testing.T) {
 		UpdateSeconds: 60,
 	}}
 	app.mu.Unlock()
-	if _, err := app.AddChannel("teststreamer"); err != nil {
+	if _, err := app.AddChannelContext(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("first CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("first RunCheckNow returned error: %v", err)
 	}
 	app.mu.Lock()
 	app.cfg.Webhooks[0].ThreadID = newThread
 	app.cfg.Channels[0].Destinations[0].LiveMessage.LastEditedAt = time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
 	app.mu.Unlock()
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("edit CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("edit RunCheckNow returned error: %v", err)
 	}
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
@@ -367,17 +367,17 @@ func TestLiveUpdatesOffLeavesMessageUntouched(t *testing.T) {
 		Template: defaultTemplate(),
 	}}
 	app.mu.Unlock()
-	if _, err := app.AddChannel("teststreamer"); err != nil {
+	if _, err := app.AddChannelContext(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("first CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("first RunCheckNow returned error: %v", err)
 	}
 	app.mu.Lock()
 	app.cfg.Channels[0].Destinations[0].LiveMessage.LastEditedAt = time.Now().Add(-24 * time.Hour).UTC().Format(time.RFC3339)
 	app.mu.Unlock()
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("second CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("second RunCheckNow returned error: %v", err)
 	}
 	posts, edits, _ := capture.counts()
 	if posts != 1 || edits != 0 {
@@ -402,15 +402,15 @@ func TestCleanupOffLeavesMessageUntouched(t *testing.T) {
 		Template: defaultTemplate(),
 	}}
 	app.mu.Unlock()
-	if _, err := app.AddChannel("teststreamer"); err != nil {
+	if _, err := app.AddChannelContext(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("first CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("first RunCheckNow returned error: %v", err)
 	}
 	twitchState.set(offlineTwitchJSON)
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("offline CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("offline RunCheckNow returned error: %v", err)
 	}
 	_, edits, deletes := capture.counts()
 	if edits != 0 || deletes != 0 {
@@ -441,11 +441,11 @@ func TestLiveMessageRecordPersistsAcrossRestart(t *testing.T) {
 		Template: defaultTemplate(),
 	}}
 	first.mu.Unlock()
-	if _, err := first.AddChannel("teststreamer"); err != nil {
+	if _, err := first.AddChannelContext(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	if _, err := first.CheckNow(context.Background()); err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+	if _, err := first.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 
 	second, err := NewApp(path)

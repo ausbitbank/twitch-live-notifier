@@ -23,6 +23,8 @@ func newDiscordRateLimiter() *discordRateLimiter {
 	return &discordRateLimiter{buckets: map[string]time.Time{}}
 }
 
+// globalDiscordRateLimiter is process-wide because Discord rate-limit buckets
+// are keyed by webhook URL and the app runs one monitor instance per process.
 var globalDiscordRateLimiter = newDiscordRateLimiter()
 
 func discordRateKey(rawURL string) string {
@@ -92,9 +94,9 @@ func (l *discordRateLimiter) observe(rawURL string, headers http.Header) {
 		l.clear(rawURL)
 		return
 	}
-	resetAfter := parseHeaderDuration(headers.Get("X-RateLimit-Reset-After"))
+	resetAfter := retryAfterFromHeaders(headers.Get("X-RateLimit-Reset-After"))
 	if resetAfter <= 0 {
-		resetAfter = parseHeaderDuration(headers.Get("Retry-After"))
+		resetAfter = retryAfterFromHeaders(headers.Get("Retry-After"))
 	}
 	l.deferFor(rawURL, resetAfter)
 }
@@ -109,20 +111,4 @@ func parseHeaderInt(value string) (int, bool) {
 		return 0, false
 	}
 	return parsed, true
-}
-
-func parseHeaderDuration(value string) time.Duration {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0
-	}
-	seconds, err := strconv.ParseFloat(value, 64)
-	if err != nil || seconds <= 0 {
-		return 0
-	}
-	return time.Duration(seconds * float64(time.Second))
-}
-
-func resetDiscordRateLimiter() {
-	globalDiscordRateLimiter = newDiscordRateLimiter()
 }

@@ -64,6 +64,9 @@ func newTestApp(t *testing.T) *App {
 	if err != nil {
 		t.Fatalf("NewApp returned error: %v", err)
 	}
+	if err := app.EnsureConfig(); err != nil {
+		t.Fatalf("EnsureConfig returned error: %v", err)
+	}
 	app.enableAutoCheck = false
 	return app
 }
@@ -113,14 +116,14 @@ func injectWebhook(t *testing.T, app *App, label, rawURL string) Webhook {
 	return webhook
 }
 
-func TestCheckNowPostsAndDeduplicates(t *testing.T) {
+func TestRunCheckNowPostsAndDeduplicates(t *testing.T) {
 	twitch := newTwitchTestServer(t, liveTwitchJSON)
 	setTwitchTestURL(t, twitch)
 	discord, capture := newDiscordCapture(t)
 
 	app := newTestApp(t)
 	webhook := injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
@@ -128,9 +131,9 @@ func TestCheckNowPostsAndDeduplicates(t *testing.T) {
 		t.Fatalf("channel destinations = %+v", channel.Destinations)
 	}
 
-	summary, err := app.CheckNow(context.Background())
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 	if summary.Channels != 1 || summary.Posted != 1 || summary.Live != 1 {
 		t.Fatalf("summary = %+v", summary)
@@ -147,16 +150,16 @@ func TestCheckNowPostsAndDeduplicates(t *testing.T) {
 		t.Fatalf("last stream = %+v", cfg.Channels[0].Destinations[0])
 	}
 
-	summary, err = app.CheckNow(context.Background())
+	summary, err = app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("second CheckNow returned error: %v", err)
+		t.Fatalf("second RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 0 || capture.count() != 1 {
 		t.Fatalf("second check summary = %+v, calls = %d", summary, capture.count())
 	}
 }
 
-func TestCheckNowPostsToMultipleWebhooks(t *testing.T) {
+func TestRunCheckNowPostsToMultipleWebhooks(t *testing.T) {
 	twitch := newTwitchTestServer(t, liveTwitchJSON)
 	setTwitchTestURL(t, twitch)
 	discord, capture := newDiscordCapture(t)
@@ -164,23 +167,23 @@ func TestCheckNowPostsToMultipleWebhooks(t *testing.T) {
 	app := newTestApp(t)
 	first := injectWebhook(t, app, "First", discord.URL+"/api/webhooks/1/token")
 	second := injectWebhook(t, app, "Second", discord.URL+"/api/webhooks/2/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
 	if err := app.SetDestinations(channel.ID, []string{first.ID, second.ID}); err != nil {
 		t.Fatalf("SetDestinations returned error: %v", err)
 	}
-	summary, err := app.CheckNow(context.Background())
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 2 || capture.count() != 2 {
 		t.Fatalf("summary = %+v, calls = %d", summary, capture.count())
 	}
 }
 
-func TestCheckNowUsesOneBatchedTwitchRequest(t *testing.T) {
+func TestRunCheckNowUsesOneBatchedTwitchRequest(t *testing.T) {
 	var twitchCalls atomic.Int32
 	twitch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		twitchCalls.Add(1)
@@ -204,15 +207,15 @@ func TestCheckNowUsesOneBatchedTwitchRequest(t *testing.T) {
 	app := newTestApp(t)
 	injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
 	for _, login := range []string{"alpha", "beta", "gamma"} {
-		if _, err := app.AddChannel(login); err != nil {
+		if _, err := app.AddChannelContext(context.Background(), login); err != nil {
 			t.Fatalf("AddChannel(%s) returned error: %v", login, err)
 		}
 	}
 
 	twitchCalls.Store(0)
-	summary, err := app.CheckNow(context.Background())
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 	if summary.Channels != 3 || summary.Live != 3 || summary.Posted != 3 {
 		t.Fatalf("summary = %+v", summary)
@@ -253,7 +256,7 @@ func TestUpdateWebhookURLResetsLastStream(t *testing.T) {
 	}}
 	app.mu.Unlock()
 
-	_, err := app.UpdateWebhook(webhook.ID, "Community", "https://discord.com/api/webhooks/1234567890/zyxwvutsrqponmlkjihgfedcba", nil, true, defaultTemplate())
+	_, err := app.UpdateWebhookInput(webhook.ID, WebhookInput{Label: "Community", URL: "https://discord.com/api/webhooks/1234567890/zyxwvutsrqponmlkjihgfedcba", Enabled: true, Template: defaultTemplate()})
 	if err != nil {
 		t.Fatalf("UpdateWebhook returned error: %v", err)
 	}
@@ -270,11 +273,11 @@ func TestSendSample(t *testing.T) {
 
 	app := newTestApp(t)
 	webhook := injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	count, err := app.SendSample(channel.ID, []string{webhook.ID})
+	count, err := app.SendSampleContext(context.Background(), channel.ID, []string{webhook.ID})
 	if err != nil {
 		t.Fatalf("SendSample returned error: %v", err)
 	}
@@ -291,7 +294,7 @@ func TestPreviewAndUnknownPlaceholders(t *testing.T) {
 	twitch := newTwitchTestServer(t, liveTwitchJSON)
 	setTwitchTestURL(t, twitch)
 	app := newTestApp(t)
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
@@ -394,14 +397,14 @@ func TestAddWebhookInputStoresLifecycleIdentityAndTemplatePower(t *testing.T) {
 
 func TestAddWebhookValidation(t *testing.T) {
 	app := newTestApp(t)
-	_, err := app.AddWebhook("Community", "https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz", nil, nil)
+	_, err := app.AddWebhookInput(WebhookInput{Label: "Community", URL: "https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz", Enabled: true})
 	if err != nil {
 		t.Fatalf("AddWebhook returned error: %v", err)
 	}
-	if _, err := app.AddWebhook("Community", "https://discord.com/api/webhooks/1234567891/abcdefghijklmnopqrstuvwxyz", nil, nil); err == nil {
+	if _, err := app.AddWebhookInput(WebhookInput{Label: "Community", URL: "https://discord.com/api/webhooks/1234567891/abcdefghijklmnopqrstuvwxyz", Enabled: true}); err == nil {
 		t.Fatal("duplicate label accepted")
 	}
-	if _, err := app.AddWebhook("Other", "https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz", nil, nil); err == nil {
+	if _, err := app.AddWebhookInput(WebhookInput{Label: "Other", URL: "https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz", Enabled: true}); err == nil {
 		t.Fatal("duplicate URL accepted")
 	}
 }
@@ -411,7 +414,7 @@ func TestUpdateSettings(t *testing.T) {
 	if err := app.UpdateSettings(Settings{PollSeconds: 300, Theme: "light", Paused: true}); err != nil {
 		t.Fatalf("UpdateSettings returned error: %v", err)
 	}
-	state := app.State()
+	state := app.DashboardState()
 	if state.Config.Settings.PollSeconds != 300 || state.Config.Settings.Theme != "light" || !state.Config.Settings.Paused {
 		t.Fatalf("settings = %+v", state.Config.Settings)
 	}
@@ -474,10 +477,17 @@ func TestDashboardAPIStateAndGuards(t *testing.T) {
 	}
 }
 
-func TestNewAppCreatesConfig(t *testing.T) {
+func TestEnsureConfigCreatesConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "config.json")
-	if _, err := NewApp(path); err != nil {
+	app, err := NewApp(path)
+	if err != nil {
 		t.Fatalf("NewApp returned error: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("NewApp should not create a config, stat err = %v", err)
+	}
+	if err := app.EnsureConfig(); err != nil {
+		t.Fatalf("EnsureConfig returned error: %v", err)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("config was not created: %v", err)
@@ -492,7 +502,7 @@ func TestFirstWebhookConnectsExistingStreamers(t *testing.T) {
 	}}
 	app.mu.Unlock()
 
-	webhook, err := app.AddWebhook("Community", "https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz", nil, nil)
+	webhook, err := app.AddWebhookInput(WebhookInput{Label: "Community", URL: "https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz", Enabled: true})
 	if err != nil {
 		t.Fatalf("AddWebhook returned error: %v", err)
 	}
@@ -502,26 +512,29 @@ func TestFirstWebhookConnectsExistingStreamers(t *testing.T) {
 	}
 }
 
-func TestCheckChannelNow(t *testing.T) {
+func TestStartChannelCheck(t *testing.T) {
 	twitch := newTwitchTestServer(t, liveTwitchJSON)
 	setTwitchTestURL(t, twitch)
 	discord, capture := newDiscordCapture(t)
 
 	app := newTestApp(t)
 	injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	started, err := app.CheckChannelNow(channel.ID)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	app.Start(ctx)
+	started, err := app.StartChannelCheck(channel.ID)
 	if err != nil || !started {
-		t.Fatalf("CheckChannelNow = %v, %v", started, err)
+		t.Fatalf("StartChannelCheck = %v, %v", started, err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for app.State().Checking && time.Now().Before(deadline) {
+	for app.DashboardState().Checking && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if app.State().Checking {
+	if app.DashboardState().Checking {
 		t.Fatal("channel check did not finish")
 	}
 	if capture.count() != 1 {
@@ -564,7 +577,7 @@ func TestFilteredStreamStillUpdatesStatus(t *testing.T) {
 
 	app := newTestApp(t)
 	injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
@@ -572,14 +585,14 @@ func TestFilteredStreamStillUpdatesStatus(t *testing.T) {
 		t.Fatalf("SetChannelFilters returned error: %v", err)
 	}
 
-	summary, err := app.CheckNow(context.Background())
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 0 || summary.Live != 1 || capture.count() != 0 {
 		t.Fatalf("summary = %+v, calls = %d", summary, capture.count())
 	}
-	status := app.State().Statuses[channel.ID]
+	status := app.DashboardState().Statuses[channel.ID]
 	if !status.Live || status.FilterReason == "" {
 		t.Fatalf("status = %+v", status)
 	}
@@ -590,9 +603,9 @@ func TestFilteredStreamStillUpdatesStatus(t *testing.T) {
 	if err := app.SetChannelFilters(channel.ID, Filters{}); err != nil {
 		t.Fatalf("clearing filters returned error: %v", err)
 	}
-	summary, err = app.CheckNow(context.Background())
+	summary, err = app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("second CheckNow returned error: %v", err)
+		t.Fatalf("second RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 1 || capture.count() != 1 {
 		t.Fatalf("second summary = %+v, calls = %d", summary, capture.count())
@@ -616,7 +629,7 @@ func TestInvalidDestinationIsMarkedAndSkipped(t *testing.T) {
 	app := newTestApp(t)
 	broken := injectWebhook(t, app, "Broken", failing.URL+"/api/webhooks/1/token")
 	healthy := injectWebhook(t, app, "Healthy", working.URL+"/api/webhooks/2/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
@@ -624,9 +637,9 @@ func TestInvalidDestinationIsMarkedAndSkipped(t *testing.T) {
 		t.Fatalf("SetDestinations returned error: %v", err)
 	}
 
-	summary, err := app.CheckNow(context.Background())
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 1 || summary.Errors != 1 || capture.count() != 1 {
 		t.Fatalf("summary = %+v, calls = %d", summary, capture.count())
@@ -639,16 +652,16 @@ func TestInvalidDestinationIsMarkedAndSkipped(t *testing.T) {
 		t.Fatalf("healthy webhook = %+v", cfg.Webhooks[1])
 	}
 
-	summary, err = app.CheckNow(context.Background())
+	summary, err = app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("second CheckNow returned error: %v", err)
+		t.Fatalf("second RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 0 || summary.Errors != 0 || failingCalls.Load() != 1 || capture.count() != 1 {
 		t.Fatalf("second summary = %+v, failing calls = %d, healthy calls = %d", summary, failingCalls.Load(), capture.count())
 	}
 
 	replacement := "https://discord.com/api/webhooks/987654321012345678/replacementtoken12345"
-	if _, err := app.UpdateWebhook(broken.ID, "Repaired", replacement, nil, true, defaultTemplate()); err != nil {
+	if _, err := app.UpdateWebhookInput(broken.ID, WebhookInput{Label: "Repaired", URL: replacement, Enabled: true, Template: defaultTemplate()}); err != nil {
 		t.Fatalf("UpdateWebhook returned error: %v", err)
 	}
 	if app.ConfigSnapshot().Webhooks[0].Invalid {

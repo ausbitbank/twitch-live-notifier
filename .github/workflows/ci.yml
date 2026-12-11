@@ -18,8 +18,17 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Test with race detector
-        run: go test -race ./...
+      - name: Test with race detector and coverage
+        run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Report coverage
+        run: go tool cover -func=coverage.out | tail -1
+
+      - name: Upload coverage profile
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.out
 
       - name: Vet
         run: go vet ./...
@@ -99,6 +108,17 @@ jobs:
 
       - name: Dashboard UI smoke test
         run: npm run test:ui
+
+  windows-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test Windows-only code paths
+        run: go test -race ./...
 
   windows-package:
     runs-on: windows-latest

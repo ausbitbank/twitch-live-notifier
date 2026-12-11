@@ -34,7 +34,7 @@ type dashboardServer struct {
 // the historical loopback default and port fallback. An explicit address (for
 // example 0.0.0.0:8787 in Docker) is bound exactly and fails loudly if busy.
 func startDashboard(app *App, onQuit func(), listen string) (*dashboardServer, error) {
-	handler := withSecurity(withDashboardAuth(app, newDashboardHandler(app, onQuit)))
+	handler := withSecurity(withDashboardAuth(app, withLocalJSONGuard(newDashboardHandler(app, onQuit))))
 	var (
 		listener net.Listener
 		err      error
@@ -69,6 +69,9 @@ func startDashboard(app *App, onQuit func(), listen string) (*dashboardServer, e
 	}
 
 	tcpAddress := listener.Addr().(*net.TCPAddr)
+	if !tcpAddress.IP.IsLoopback() && !app.DashboardTokenRequired() {
+		fmt.Fprintln(os.Stderr, "Warning: the dashboard is listening on a non-loopback address without a token. Anyone who can reach it can change settings; set a dashboard token or restrict --listen.")
+	}
 	port := tcpAddress.Port
 	host := tcpAddress.IP.String()
 	if host == "" || host == "::" || host == "0.0.0.0" {
@@ -92,11 +95,9 @@ func (s *dashboardServer) Shutdown(ctx context.Context) {
 	_ = s.server.Shutdown(ctx)
 }
 
-func runServerOnly(configPath, listen string) int {
-	return runServerMode(configPath, listen, false)
-}
-
-func runServerMode(configPath, listen string, openDashboard bool) int {
+// runDashboardServer owns both dashboard launch modes: a headless --serve
+// process and a desktop launch that also opens the browser.
+func runDashboardServer(configPath, listen string, openDashboard bool) int {
 	prepareConsole()
 	release, alreadyRunning, err := acquireInstanceLockWithRestartWait(instanceLockPath(configPath))
 	if err != nil {
@@ -115,6 +116,9 @@ func runServerMode(configPath, listen string, openDashboard bool) int {
 
 	app, err := NewApp(configPath)
 	if err != nil {
+		return cliError(err)
+	}
+	if err := app.EnsureConfig(); err != nil {
 		return cliError(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -219,7 +223,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +251,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("PUT /api/channels/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -283,7 +287,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("DELETE /api/channels/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -293,7 +297,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("POST /api/channels/bulk", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -312,12 +316,12 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		result, err := app.AddChannelsBulk(ctx, entries)
+		result, err := app.ImportChannels(ctx, entries, nil)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.State()})
+		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.DashboardState()})
 	})
 	mux.HandleFunc("POST /api/twitch/imports", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -357,7 +361,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.State()})
+		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.DashboardState()})
 	})
 	mux.HandleFunc("DELETE /api/twitch/imports/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -370,7 +374,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		started, err := app.CheckChannelNow(r.PathValue("id"))
+		started, err := app.StartChannelCheck(r.PathValue("id"))
 		if err != nil {
 			writeAPIError(w, http.StatusConflict, err)
 			return
@@ -391,7 +395,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("PUT /api/channels/{id}/destinations/{webhookID}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -412,7 +416,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("POST /api/channels/{id}/sample", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -448,7 +452,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("PUT /api/webhooks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -462,7 +466,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("DELETE /api/webhooks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -472,7 +476,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 	mux.HandleFunc("POST /api/webhooks/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -550,7 +554,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		started := app.TriggerCheck()
+		started := app.RequestCheck()
 		writeJSON(w, http.StatusOK, map[string]any{"started": started})
 	})
 
@@ -562,7 +566,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 
 	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -589,7 +593,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 
 	mux.HandleFunc("GET /api/updates", func(w http.ResponseWriter, r *http.Request) {
@@ -605,15 +609,23 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		writeJSON(w, http.StatusOK, app.CheckForUpdates(ctx))
 	})
 
-	mux.HandleFunc("GET /api/config/export", func(w http.ResponseWriter, r *http.Request) {
-		includeSecrets := r.URL.Query().Get("secrets") == "1"
-		data, err := app.ExportConfigJSON(includeSecrets)
+	mux.HandleFunc("POST /api/config/export", func(w http.ResponseWriter, r *http.Request) {
+		if !requireLocalJSON(w, r) {
+			return
+		}
+		var request struct {
+			Secrets bool `json:"secrets"`
+		}
+		if !decodeJSON(w, r, &request) {
+			return
+		}
+		data, err := app.ExportConfigJSON(request.Secrets)
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Disposition", "attachment; filename="+configExportFilename(includeSecrets))
+		w.Header().Set("Content-Disposition", "attachment; filename="+configExportFilename(request.Secrets))
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(data)
 	})
@@ -632,7 +644,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 
 	mux.HandleFunc("PUT /api/dashboard-token", func(w http.ResponseWriter, r *http.Request) {
@@ -649,7 +661,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.State())
+		writeJSON(w, http.StatusOK, app.DashboardState())
 	})
 
 	mux.HandleFunc("POST /api/open-data-folder", func(w http.ResponseWriter, r *http.Request) {
@@ -682,6 +694,20 @@ func withSecurity(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self';")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// withLocalJSONGuard enforces the JSON/Origin contract for every mutating
+// API route, so a newly added handler cannot forget requireLocalJSON.
+func withLocalJSONGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mutating := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch
+		if mutating && strings.HasPrefix(r.URL.Path, "/api/") {
+			if !requireLocalJSON(w, r) {
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }

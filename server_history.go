@@ -20,7 +20,7 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 		limit := historyLimit(r.URL.Query().Get("limit"))
 		offset := historyOffset(r.URL.Query().Get("offset"))
 		filters := historyFilters(r)
-		entries, total := appHistoryResolver(app).ListOffset(limit, offset, filters)
+		entries, total := app.deliveryHistoryLog().ListOffset(limit, offset, filters)
 		if entries == nil {
 			entries = []DeliveryRecord{}
 		}
@@ -37,7 +37,7 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, errors.New("the history export format must be csv"))
 			return
 		}
-		entries, _ := appHistoryResolver(app).List(maxHistoryListLimit, historyFilters(r))
+		entries, _ := app.deliveryHistoryLog().List(maxHistoryListLimit, historyFilters(r))
 		data, err := HistoryCSV(entries)
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, errors.New("could not build the history export"))
@@ -55,7 +55,7 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 		if !historyOriginAllowed(w, r) {
 			return
 		}
-		if err := appHistoryResolver(app).Clear(); err != nil {
+		if err := app.deliveryHistoryLog().Clear(); err != nil {
 			writeAPIError(w, http.StatusInternalServerError, errors.New("could not clear the delivery history"))
 			return
 		}
@@ -63,7 +63,7 @@ func registerHistoryRoutes(mux *http.ServeMux, app *App) {
 	})
 
 	mux.HandleFunc("GET /api/diagnostics", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, buildDiagnostics(app, appHistoryResolver(app)))
+		writeJSON(w, http.StatusOK, buildDiagnostics(app, app.deliveryHistoryLog()))
 	})
 }
 

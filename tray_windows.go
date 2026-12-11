@@ -173,6 +173,10 @@ func runDesktop(configPath string, pathErr error, open bool) int {
 		showMessage(appName, "❌ "+err.Error(), true)
 		return 1
 	}
+	if err := app.EnsureConfig(); err != nil {
+		showMessage(appName, "❌ "+err.Error(), true)
+		return 1
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	app.Start(ctx)
@@ -391,7 +395,7 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			}
 		case idTrayCheck:
 			if t != nil {
-				t.app.TriggerCheck()
+				t.app.RequestCheck()
 			}
 		case idTrayPause:
 			if t != nil {

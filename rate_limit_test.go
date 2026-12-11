@@ -28,16 +28,16 @@ func TestRateLimitedDestinationDefersUntilWindowExpires(t *testing.T) {
 
 	app := newTestApp(t)
 	webhook := injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
-	if _, err := app.AddChannel("teststreamer"); err != nil {
+	if _, err := app.AddChannelContext(context.Background(), "teststreamer"); err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
 	if err := app.SetDestinations(app.ConfigSnapshot().Channels[0].ID, []string{webhook.ID}); err != nil {
 		t.Fatalf("SetDestinations returned error: %v", err)
 	}
 
-	summary, err := app.CheckNow(context.Background())
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("first CheckNow returned error: %v", err)
+		t.Fatalf("first RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 0 || summary.Errors != 1 || calls.Load() != 1 {
 		t.Fatalf("first summary = %+v, calls = %d", summary, calls.Load())
@@ -51,9 +51,9 @@ func TestRateLimitedDestinationDefersUntilWindowExpires(t *testing.T) {
 	}
 
 	// The retry window should make the next check skip Discord entirely.
-	summary, err = app.CheckNow(context.Background())
+	summary, err = app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("second CheckNow returned error: %v", err)
+		t.Fatalf("second RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 0 || summary.Errors != 0 || calls.Load() != 1 {
 		t.Fatalf("second summary = %+v, calls = %d", summary, calls.Load())
@@ -65,9 +65,9 @@ func TestRateLimitedDestinationDefersUntilWindowExpires(t *testing.T) {
 	app.mu.Unlock()
 	resetDiscordRateLimiter()
 
-	summary, err = app.CheckNow(context.Background())
+	summary, err = app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("third CheckNow returned error: %v", err)
+		t.Fatalf("third RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 1 || calls.Load() != 2 {
 		t.Fatalf("third summary = %+v, calls = %d", summary, calls.Load())
@@ -95,7 +95,7 @@ func TestLongRateLimitDoesNotBlockOtherDestinations(t *testing.T) {
 	app := newTestApp(t)
 	limitedWebhook := injectWebhook(t, app, "Limited", limited.URL+"/api/webhooks/1/token")
 	healthyWebhook := injectWebhook(t, app, "Healthy", healthy.URL+"/api/webhooks/2/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
@@ -103,9 +103,9 @@ func TestLongRateLimitDoesNotBlockOtherDestinations(t *testing.T) {
 		t.Fatalf("SetDestinations returned error: %v", err)
 	}
 
-	summary, err := app.CheckNow(context.Background())
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 	if summary.Posted != 1 || summary.Errors != 1 || capture.count() != 1 || limitedCalls.Load() != 1 {
 		t.Fatalf("summary = %+v, healthy calls = %d, limited calls = %d", summary, capture.count(), limitedCalls.Load())

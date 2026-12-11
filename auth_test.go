@@ -14,7 +14,7 @@ func TestDashboardTokenProtectsAPI(t *testing.T) {
 	if !app.DashboardTokenRequired() {
 		t.Fatal("token requirement was not enabled")
 	}
-	state := app.State()
+	state := app.DashboardState()
 	if !state.DashboardTokenSet {
 		t.Fatal("state did not report the token")
 	}

@@ -181,7 +181,7 @@ func twitchFormPost(ctx context.Context, endpoint string, form url.Values) (int,
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("could not reach Twitch: %s", networkErrorText(err))
+		return 0, nil, fmt.Errorf("could not reach Twitch: %s: %w", networkErrorText(err), err)
 	}
 	defer resp.Body.Close()
 
@@ -218,7 +218,7 @@ func twitchHelixGet(ctx context.Context, clientID, accessToken, path string, que
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("could not reach Twitch: %s", networkErrorText(err))
+		return nil, fmt.Errorf("could not reach Twitch: %s: %w", networkErrorText(err), err)
 	}
 	defer resp.Body.Close()
 

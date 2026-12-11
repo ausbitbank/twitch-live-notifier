@@ -279,7 +279,7 @@ func TestTwitchImportSignInStates(t *testing.T) {
 func TestTwitchImportRequiresClientID(t *testing.T) {
 	t.Setenv(twitchOAuthClientIDEnv, "")
 	app := newTestApp(t)
-	if app.State().TwitchConnectEnabled {
+	if app.DashboardState().TwitchConnectEnabled {
 		t.Error("connect should be disabled without a client ID")
 	}
 	if _, err := app.StartTwitchImport(context.Background()); err == nil {
@@ -343,9 +343,9 @@ func TestAddChannelsBulk(t *testing.T) {
 	server := newBulkTwitchServer(t)
 	setTwitchTestURL(t, server)
 
-	result, err := app.AddChannelsBulk(context.Background(), []string{
+	result, err := app.ImportChannels(context.Background(), []string{
 		"newone\nhttps://twitch.tv/another, NEWONE; existing; missing",
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("AddChannelsBulk returned error: %v", err)
 	}
@@ -383,14 +383,14 @@ func TestAddChannelsBulkLimit(t *testing.T) {
 	for index := 0; index <= bulkImportMaxLogins; index++ {
 		logins = append(logins, fmt.Sprintf("user%d", index))
 	}
-	if _, err := app.AddChannelsBulk(context.Background(), logins); err == nil {
+	if _, err := app.ImportChannels(context.Background(), logins, nil); err == nil {
 		t.Error("AddChannelsBulk should reject lists over the limit")
 	}
 }
 
 func TestAddChannelsBulkInvalidInput(t *testing.T) {
 	app := newTestApp(t)
-	if _, err := app.AddChannelsBulk(context.Background(), []string{"not a channel!"}); err == nil {
+	if _, err := app.ImportChannels(context.Background(), []string{"not a channel!"}, nil); err == nil {
 		t.Error("AddChannelsBulk should reject invalid usernames")
 	}
 }
@@ -425,7 +425,7 @@ func TestImportChannelsParsesHTMLAndURLs(t *testing.T) {
 		t.Fatalf("order = %q, %q, %q", cfg.Channels[0].Login, cfg.Channels[1].Login, cfg.Channels[2].Login)
 	}
 	imported := 0
-	for _, activity := range app.State().Activity {
+	for _, activity := range app.DashboardState().Activity {
 		if strings.Contains(activity.Message, "Imported") {
 			imported++
 		}

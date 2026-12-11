@@ -41,5 +41,5 @@ func runDesktop(configPath string, pathErr error, openDashboard bool) int {
 	}
 	// Linux and macOS use the same dashboard as --serve, but a no-argument
 	// launch also opens the browser. Windows has its own tray implementation.
-	return runServerMode(configPath, "", openDashboard)
+	return runDashboardServer(configPath, "", openDashboard)
 }

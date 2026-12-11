@@ -19,3 +19,7 @@ twitch-live-notifier
 node_modules/
 test-results/
 playwright-report/
+
+# Desloppify local audit state
+.desloppify/
+scorecard.png

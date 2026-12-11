@@ -206,9 +206,9 @@ func TestDeliveryHistoryRoutes(t *testing.T) {
 	}
 
 	app := newDiagnosticsTestApp(t, dir)
-	previous := appHistoryResolver
-	appHistoryResolver = func(*App) *deliveryLog { return history }
-	defer func() { appHistoryResolver = previous }()
+	app.mu.Lock()
+	app.history = history
+	app.mu.Unlock()
 
 	mux := http.NewServeMux()
 	registerHistoryRoutes(mux, app)

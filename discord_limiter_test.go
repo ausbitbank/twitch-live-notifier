@@ -144,3 +144,9 @@ func TestRateLimitHelpers(t *testing.T) {
 		t.Fatal("unexpected rate key")
 	}
 }
+
+// resetDiscordRateLimiter exists only for tests, so production code cannot
+// silently replace live rate-limit state.
+func resetDiscordRateLimiter() {
+	globalDiscordRateLimiter = newDiscordRateLimiter()
+}

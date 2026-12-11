@@ -93,11 +93,11 @@ func (s *secretStore) Get(id string) (string, error) {
 	}
 	ciphertext, err := base64.StdEncoding.DecodeString(value)
 	if err != nil {
-		return "", errors.New("stored secret is invalid")
+		return "", fmt.Errorf("stored secret is invalid: %w", err)
 	}
 	plaintext, err := s.protector.Unprotect(ciphertext)
 	if err != nil {
-		return "", errors.New("stored secret could not be unlocked")
+		return "", fmt.Errorf("stored secret could not be unlocked: %w", err)
 	}
 	return string(plaintext), nil
 }
@@ -108,7 +108,7 @@ func (s *secretStore) Delete(id string) {
 
 func (s *secretStore) Save() error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return errors.New("could not create the settings folder")
+		return fmt.Errorf("could not create the settings folder: %w", err)
 	}
 	data, err := json.MarshalIndent(secretFile{Version: secretStoreVersion, Entries: s.entries}, "", "  ")
 	if err != nil {
@@ -117,11 +117,11 @@ func (s *secretStore) Save() error {
 	data = append(data, '\n')
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return errors.New("could not write the secrets file")
+		return fmt.Errorf("could not write the secrets file: %w", err)
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)
-		return errors.New("could not save the secrets file")
+		return fmt.Errorf("could not save the secrets file: %w", err)
 	}
 	return nil
 }

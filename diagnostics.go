@@ -235,7 +235,7 @@ func redactDiagnosticText(value string) string {
 
 // DiagnosticsJSON renders the same redacted bundle that --doctor prints.
 func (a *App) DiagnosticsJSON() ([]byte, error) {
-	diagnostics := buildDiagnostics(a, appHistoryResolver(a))
+	diagnostics := buildDiagnostics(a, a.deliveryHistoryLog())
 	data, err := json.MarshalIndent(diagnostics, "", "  ")
 	if err != nil {
 		return nil, err

@@ -87,7 +87,7 @@ func runCLI(args []string, configPath string, pathErr error) int {
 	case *background:
 		return runDesktop(configPath, nil, false)
 	case *serve:
-		return runServerOnly(configPath, *listenFlag)
+		return runDashboardServer(configPath, *listenFlag, false)
 	case *check:
 		return runCheckOnce(configPath)
 	case *doctor:
@@ -129,7 +129,10 @@ func runCheckOnce(configPath string) int {
 	if err != nil {
 		return cliError(err)
 	}
-	summary, err := app.CheckNow(context.Background())
+	if err := app.EnsureConfig(); err != nil {
+		return cliError(err)
+	}
+	summary, err := app.RunCheckNow(context.Background())
 	if err != nil {
 		return cliError(err)
 	}

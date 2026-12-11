@@ -264,7 +264,7 @@ func discordRequest(ctx context.Context, method, rawURL string, payload any) ([]
 
 		resp, err := httpClient.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("could not reach Discord: %s", networkErrorText(err))
+			return nil, fmt.Errorf("could not reach Discord: %s: %w", networkErrorText(err), err)
 		}
 
 		globalDiscordRateLimiter.observe(rawURL, resp.Header)

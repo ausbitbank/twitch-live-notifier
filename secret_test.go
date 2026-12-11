@@ -147,10 +147,24 @@ func TestConfigExportAPI(t *testing.T) {
 	server := httptest.NewServer(withSecurity(withDashboardAuth(app, newDashboardHandler(app, func() {}))))
 	defer server.Close()
 
-	response, err := http.Get(server.URL + "/api/config/export")
-	if err != nil {
-		t.Fatal(err)
+	export := func(token string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, server.URL+"/api/config/export", strings.NewReader(`{"secrets":false}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("X-Dashboard-Token", token)
+		}
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response
 	}
+
+	response := export("")
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
@@ -166,21 +180,15 @@ func TestConfigExportAPI(t *testing.T) {
 	if err := app.SetDashboardToken("export-token"); err != nil {
 		t.Fatalf("SetDashboardToken returned error: %v", err)
 	}
-	response, err = http.Get(server.URL + "/api/config/export")
-	if err != nil {
-		t.Fatal(err)
-	}
+	response = export("")
 	response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("export without token = %d", response.StatusCode)
 	}
-	response, err = http.Get(server.URL + "/api/config/export?token=export-token")
-	if err != nil {
-		t.Fatal(err)
-	}
+	response = export("export-token")
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("export with query token = %d", response.StatusCode)
+		t.Fatalf("export with token header = %d", response.StatusCode)
 	}
 }
 

@@ -1,13 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,7 +105,7 @@ func fetchTwitchChannelsBatchContext(ctx context.Context, logins []string) map[s
 	// A batch cancelled before it started still needs a result per login.
 	for _, login := range normalized {
 		if _, ok := results[login]; !ok {
-			results[login] = twitchBatchResult{Login: login, Err: errors.New("Twitch did not return this channel")}
+			results[login] = twitchBatchResult{Login: login, Err: errTwitchChannelNotFound}
 		}
 	}
 	return results
@@ -119,82 +116,36 @@ func fetchTwitchChannelsBatchContext(ctx context.Context, logins []string) map[s
 // never retry a per-request protocol error. Protocol errors fall back to
 // single-channel requests for the same batch.
 func fetchTwitchBatchWithRetry(ctx context.Context, logins []string) map[string]twitchBatchResult {
-	var lastErr error
-	lastRetryable := false
-
-	for attempt := 0; attempt < twitchMaxAttempts; attempt++ {
-		users, retryAfter, retryable, err := fetchTwitchBatchOnce(ctx, logins)
-		if err == nil {
-			return twitchBatchResults(logins, users)
-		}
-		lastErr = err
-		lastRetryable = retryable
-		if !retryable || attempt == twitchMaxAttempts-1 {
-			break
-		}
-		delay := backoffDelay(attempt, twitchRetryBase, twitchRetryMax)
-		if retryAfter > delay {
-			delay = retryAfter
-		}
-		if delay > twitchRetryMax {
-			delay = twitchRetryMax
-		}
-		if sleepErr := retrySleep(ctx, delay); sleepErr != nil {
-			lastErr = sleepErr
-			lastRetryable = false
-			break
-		}
+	var users map[string]*twitchUser
+	retryable, err := retryTwitch(ctx, func() (time.Duration, bool, error) {
+		var retryAfter time.Duration
+		var attemptRetryable bool
+		var attemptErr error
+		users, retryAfter, attemptRetryable, attemptErr = fetchTwitchBatchOnce(ctx, logins)
+		return retryAfter, attemptRetryable, attemptErr
+	})
+	if err == nil {
+		return twitchBatchResults(logins, users)
 	}
-	if lastErr == nil {
-		lastErr = errors.New("Twitch did not return this channel")
-	}
-	if !lastRetryable && !errors.Is(lastErr, context.Canceled) && !errors.Is(lastErr, context.DeadlineExceeded) {
+	if !retryable && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return fetchTwitchBatchSingles(ctx, logins)
 	}
 
 	results := make(map[string]twitchBatchResult, len(logins))
 	for _, login := range logins {
-		results[login] = twitchBatchResult{Login: login, Err: lastErr}
+		results[login] = twitchBatchResult{Login: login, Err: err}
 	}
 	return results
 }
 
 func fetchTwitchBatchOnce(ctx context.Context, logins []string) (map[string]*twitchUser, time.Duration, bool, error) {
-	requestBody, err := json.Marshal(map[string]string{
-		"query": twitchBatchQuery(logins),
-	})
+	requestBody, err := newTwitchGQLBody(twitchBatchQuery(logins), nil)
 	if err != nil {
-		return nil, 0, false, errors.New("could not prepare the Twitch request")
+		return nil, 0, false, err
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, twitchGQLURL, bytes.NewReader(requestBody))
+	body, retryAfter, retryable, err := doTwitchGQL(ctx, requestBody, "https://www.twitch.tv/directory/following/channels")
 	if err != nil {
-		return nil, 0, false, errors.New("could not prepare the Twitch request")
-	}
-	req.Header.Set("Client-ID", twitchWebClientID)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Origin", "https://www.twitch.tv")
-	req.Header.Set("Referer", "https://www.twitch.tv/directory/following/channels")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, 0, true, fmt.Errorf("could not reach Twitch: %s", networkErrorText(err))
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return nil, 0, true, errors.New("could not read the Twitch response")
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		retryAfter := retryAfterFromHeaders(resp.Header.Get("Retry-After"))
-		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
-		if resp.StatusCode == http.StatusTooManyRequests {
-			return nil, retryAfter, true, fmt.Errorf("Twitch rate limited the request (HTTP 429)")
-		}
-		return nil, retryAfter, retryable, fmt.Errorf("Twitch returned HTTP %d", resp.StatusCode)
+		return nil, retryAfter, retryable, err
 	}
 
 	var parsed twitchBatchGQLResponse

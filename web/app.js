@@ -371,6 +371,41 @@
     return data;
   }
 
+  async function downloadConfigExport(includeSecrets) {
+    const headers = { "Content-Type": "application/json" };
+    const token = storedDashboardToken();
+    if (token) {
+      headers["X-Dashboard-Token"] = token;
+    }
+    const response = await fetch("/api/config/export", {
+      method: "POST",
+      headers,
+      cache: "no-store",
+      body: JSON.stringify({ secrets: includeSecrets }),
+    });
+    if (!response.ok) {
+      let detail = `Request failed (${response.status})`;
+      try {
+        const data = await response.json();
+        if (data.error) {
+          detail = data.error;
+        }
+      } catch {
+        // Keep the status-based message when the body is not JSON.
+      }
+      throw new Error(detail);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = includeSecrets ? "twitch-live-notifier-backup-with-secrets.json" : "twitch-live-notifier-backup.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   function resolvedTheme(theme) {
     if (theme === "system") {
       try {
@@ -2160,8 +2195,6 @@
         </div>`
       : "";
     const dataTools = `<button class="btn btn-ghost" data-action="open-data-folder">${icon("folder")} Open data folder</button>`;
-    const token = storedDashboardToken();
-    const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : "";
 
     $("#view-settings").innerHTML = `
       <div class="settings-grid section">
@@ -2212,7 +2245,7 @@
               <div class="data-path">${escapeHTML(state.data_dir)}</div>
               <p class="field-hint" style="margin:9px 0 0">Webhook URLs are moved into an encrypted secret store where your OS keychain is available, with a private 0600 key file as a fallback. Backups redact them by default.</p>
               <div class="settings-actions">
-                <a class="btn btn-ghost" href="/api/config/export${tokenQuery}" download>${icon("download")} Download backup</a>
+                <button class="btn btn-ghost" data-action="export-config">${icon("download")} Download backup</button>
                 <button class="btn btn-ghost" data-action="export-secrets">${icon("download")} With secrets</button>
                 <button class="btn btn-ghost" data-action="import-config">${icon("upload")} Restore backup</button>
                 <input id="config-import" type="file" accept="application/json,.json" style="display:none">
@@ -4752,11 +4785,20 @@ function openSampleModal(channelId) {
           toast(error.message, "error");
         }
         break;
+      case "export-config":
+        try {
+          await downloadConfigExport(false);
+        } catch (error) {
+          toast(error.message, "error");
+        }
+        break;
       case "export-secrets":
         if (window.confirm("Download a backup with live webhook URLs? Anyone with the file can post to those channels. Keep it private.")) {
-          const token = storedDashboardToken();
-          const suffix = token ? `&token=${encodeURIComponent(token)}` : "";
-          window.location.href = `/api/config/export?secrets=1${suffix}`;
+          try {
+            await downloadConfigExport(true);
+          } catch (error) {
+            toast(error.message, "error");
+          }
         }
         break;
       case "import-config":

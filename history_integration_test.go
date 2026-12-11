@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-func TestCheckNowRecordsPostDelivery(t *testing.T) {
+func TestRunCheckNowRecordsPostDelivery(t *testing.T) {
 	twitch := newTwitchTestServer(t, liveTwitchJSON)
 	setTwitchTestURL(t, twitch)
 	discord, _ := newDiscordCapture(t)
 
 	app := newTestApp(t)
 	webhook := injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
@@ -20,8 +20,8 @@ func TestCheckNowRecordsPostDelivery(t *testing.T) {
 		t.Fatalf("channel destinations = %+v", channel.Destinations)
 	}
 
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 
 	entries, total := app.history.List(10, DeliveryFilters{Kind: deliveryKindPosted})
@@ -43,14 +43,14 @@ func TestCheckNowRecordsPostDelivery(t *testing.T) {
 	}
 }
 
-func TestCheckNowRecordsFilterSkip(t *testing.T) {
+func TestRunCheckNowRecordsFilterSkip(t *testing.T) {
 	twitch := newTwitchTestServer(t, liveTwitchJSON)
 	setTwitchTestURL(t, twitch)
 	discord, _ := newDiscordCapture(t)
 
 	app := newTestApp(t)
 	injectWebhook(t, app, "Community", discord.URL+"/api/webhooks/1/token")
-	channel, err := app.AddChannel("teststreamer")
+	channel, err := app.AddChannelContext(context.Background(), "teststreamer")
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
@@ -58,8 +58,8 @@ func TestCheckNowRecordsFilterSkip(t *testing.T) {
 		t.Fatalf("SetChannelFilters returned error: %v", err)
 	}
 
-	if _, err := app.CheckNow(context.Background()); err != nil {
-		t.Fatalf("CheckNow returned error: %v", err)
+	if _, err := app.RunCheckNow(context.Background()); err != nil {
+		t.Fatalf("RunCheckNow returned error: %v", err)
 	}
 
 	entries, total := app.history.List(10, DeliveryFilters{Kind: deliveryKindSkipped})

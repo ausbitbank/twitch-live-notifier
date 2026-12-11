@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -443,11 +444,11 @@ func (l *deliveryLog) persistLocked() error {
 
 	dir := filepath.Dir(l.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return errors.New("could not create the delivery history folder")
+		return fmt.Errorf("could not create the delivery history folder: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".delivery-history-*.tmp")
 	if err != nil {
-		return errors.New("could not write the delivery history file")
+		return fmt.Errorf("could not write the delivery history file: %w", err)
 	}
 	tmpName := tmp.Name()
 	cleanup := func() {
@@ -456,30 +457,21 @@ func (l *deliveryLog) persistLocked() error {
 	}
 	if err := tmp.Chmod(0o600); err != nil {
 		cleanup()
-		return errors.New("could not secure the delivery history file")
+		return fmt.Errorf("could not secure the delivery history file: %w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		cleanup()
-		return errors.New("could not write the delivery history file")
+		return fmt.Errorf("could not write the delivery history file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpName)
-		return errors.New("could not write the delivery history file")
+		return fmt.Errorf("could not write the delivery history file: %w", err)
 	}
 	if err := os.Rename(tmpName, l.path); err != nil {
 		_ = os.Remove(tmpName)
-		return errors.New("could not save the delivery history file")
+		return fmt.Errorf("could not save the delivery history file: %w", err)
 	}
 	return nil
-}
-
-// appHistoryResolver returns the delivery log attached to an App. Tests can
-// replace the resolver to exercise the HTTP routes without a real App.
-var appHistoryResolver = func(app *App) *deliveryLog {
-	if app == nil {
-		return nil
-	}
-	return app.history
 }
 
 // deliveryHistoryLog returns the app's history log, or nil when history is not
@@ -494,7 +486,7 @@ func (a *App) deliveryHistoryLog() *deliveryLog {
 // recordDelivery appends a record to the app's persisted delivery history. It
 // is safe to call when history is not configured (for example in tests).
 func (a *App) recordDelivery(record DeliveryRecord) {
-	if log := appHistoryResolver(a); log != nil {
+	if log := a.deliveryHistoryLog(); log != nil {
 		_ = log.Add(record)
 	}
 }

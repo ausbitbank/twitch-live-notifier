@@ -63,9 +63,9 @@ const twitchGQLQuery = `query ChannelData($login: String!) {
   }
 }`
 
-// errTwitchChannelNotFound is used by the batch path so callers can report a
-// consistent "channel not found" reason without leaking the alias index.
-var errTwitchChannelNotFound = errors.New("Twitch channel not found")
+// errTwitchChannelNotFound is returned by both fetch paths so callers can
+// report a consistent "channel missing" reason without leaking the alias index.
+var errTwitchChannelNotFound = errors.New("Twitch did not return this channel")
 
 var (
 	twitchGQLURL    = "https://gql.twitch.tv/gql"
@@ -123,52 +123,58 @@ type twitchGQLResponse struct {
 	} `json:"errors"`
 }
 
-func fetchTwitchChannel(login string) (*twitchUser, error) {
-	return fetchTwitchChannelContext(context.Background(), login)
-}
-
-func fetchTwitchChannelContext(ctx context.Context, login string) (*twitchUser, error) {
-	login, err := normalizeTwitchLogin(login)
-	if err != nil {
-		return nil, err
-	}
-
+// retryTwitch runs attempt until it succeeds, the failure is not retryable, or
+// twitchMaxAttempts is reached. The returned bool reports whether the final
+// failure was classified as retryable so callers can choose a fallback path.
+func retryTwitch(ctx context.Context, attempt func() (retryAfter time.Duration, retryable bool, err error)) (bool, error) {
 	var lastErr error
-	for attempt := 0; attempt < twitchMaxAttempts; attempt++ {
-		user, retryAfter, retryable, err := fetchTwitchOnce(ctx, login)
+	var retryable bool
+	for n := 0; n < twitchMaxAttempts; n++ {
+		retryAfter, attemptRetryable, err := attempt()
 		if err == nil {
-			return user, nil
+			return false, nil
 		}
 		lastErr = err
-		if !retryable || attempt == twitchMaxAttempts-1 {
+		retryable = attemptRetryable
+		if !retryable || n == twitchMaxAttempts-1 {
 			break
 		}
-		delay := backoffDelay(attempt, twitchRetryBase, twitchRetryMax)
-		if retryAfter > delay {
-			delay = retryAfter
-		}
-		if delay > twitchRetryMax {
-			delay = twitchRetryMax
-		}
-		if sleepErr := retrySleep(ctx, delay); sleepErr != nil {
-			return nil, sleepErr
+		if sleepErr := retrySleep(ctx, twitchRetryDelay(n, retryAfter)); sleepErr != nil {
+			return false, sleepErr
 		}
 	}
-	return nil, lastErr
+	return retryable, lastErr
 }
 
-func fetchTwitchOnce(ctx context.Context, login string) (*twitchUser, time.Duration, bool, error) {
-	requestBody, err := json.Marshal(map[string]any{
-		"query": twitchGQLQuery,
-		"variables": map[string]string{
-			"login": login,
-		},
-	})
-	if err != nil {
-		return nil, 0, false, errors.New("could not prepare the Twitch request")
+// twitchRetryDelay applies the shared exponential backoff and Retry-After clamp.
+func twitchRetryDelay(attempt int, retryAfter time.Duration) time.Duration {
+	delay := backoffDelay(attempt, twitchRetryBase, twitchRetryMax)
+	if retryAfter > delay {
+		delay = retryAfter
 	}
+	if delay > twitchRetryMax {
+		delay = twitchRetryMax
+	}
+	return delay
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, twitchGQLURL, bytes.NewReader(requestBody))
+// newTwitchGQLBody encodes a GraphQL request body.
+func newTwitchGQLBody(query string, variables any) ([]byte, error) {
+	payload := map[string]any{"query": query}
+	if variables != nil {
+		payload["variables"] = variables
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, errors.New("could not prepare the Twitch request")
+	}
+	return body, nil
+}
+
+// doTwitchGQL posts a prepared GraphQL body and normalizes transport, status,
+// and body-read handling for both the single-channel and batch clients.
+func doTwitchGQL(ctx context.Context, body []byte, referer string) ([]byte, time.Duration, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, twitchGQLURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, false, errors.New("could not prepare the Twitch request")
 	}
@@ -177,15 +183,15 @@ func fetchTwitchOnce(ctx context.Context, login string) (*twitchUser, time.Durat
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Origin", "https://www.twitch.tv")
-	req.Header.Set("Referer", "https://www.twitch.tv/"+login)
+	req.Header.Set("Referer", referer)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, 0, true, fmt.Errorf("could not reach Twitch: %s", networkErrorText(err))
+		return nil, 0, true, fmt.Errorf("could not reach Twitch: %s: %w", networkErrorText(err), err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
 		return nil, 0, true, errors.New("could not read the Twitch response")
 	}
@@ -196,6 +202,38 @@ func fetchTwitchOnce(ctx context.Context, login string) (*twitchUser, time.Durat
 			return nil, retryAfter, true, fmt.Errorf("Twitch rate limited the request (HTTP 429)")
 		}
 		return nil, retryAfter, retryable, fmt.Errorf("Twitch returned HTTP %d", resp.StatusCode)
+	}
+	return responseBody, 0, false, nil
+}
+
+func fetchTwitchChannelContext(ctx context.Context, login string) (*twitchUser, error) {
+	login, err := normalizeTwitchLogin(login)
+	if err != nil {
+		return nil, err
+	}
+
+	var user *twitchUser
+	_, err = retryTwitch(ctx, func() (time.Duration, bool, error) {
+		var retryAfter time.Duration
+		var retryable bool
+		var attemptErr error
+		user, retryAfter, retryable, attemptErr = fetchTwitchChannelAttempt(ctx, login)
+		return retryAfter, retryable, attemptErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+func fetchTwitchChannelAttempt(ctx context.Context, login string) (*twitchUser, time.Duration, bool, error) {
+	requestBody, err := newTwitchGQLBody(twitchGQLQuery, map[string]string{"login": login})
+	if err != nil {
+		return nil, 0, false, err
+	}
+	body, retryAfter, retryable, err := doTwitchGQL(ctx, requestBody, "https://www.twitch.tv/"+login)
+	if err != nil {
+		return nil, retryAfter, retryable, err
 	}
 
 	var parsed twitchGQLResponse
@@ -210,7 +248,7 @@ func fetchTwitchOnce(ctx context.Context, login string) (*twitchUser, time.Durat
 		return nil, 0, false, fmt.Errorf("Twitch API error: %s", message)
 	}
 	if parsed.Data.User == nil {
-		return nil, 0, false, fmt.Errorf("Twitch channel %q was not found", login)
+		return nil, 0, false, errTwitchChannelNotFound
 	}
 	if strings.TrimSpace(parsed.Data.User.DisplayName) == "" {
 		parsed.Data.User.DisplayName = login
