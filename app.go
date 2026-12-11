@@ -189,6 +189,7 @@ var (
 	errChannelNotFound     = errors.New("streamer not found")
 	errDestinationNotFound = errors.New("destination not found")
 	errAppNotStarted       = errors.New("the app has not started yet")
+	errStateSave           = errors.New("could not save settings")
 )
 
 // beginCheckLocked marks a check as running. The caller holds a.mu and must

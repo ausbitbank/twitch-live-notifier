@@ -22,6 +22,12 @@ const (
 	bulkActionUnassign BulkAction = "unassign"
 )
 
+type bulkActionResponsePayload struct {
+	Updated int            `json:"updated"`
+	Removed int            `json:"removed"`
+	State   DashboardState `json:"state"`
+}
+
 type bulkActionRequest struct {
 	ChannelIDs []string   `json:"channel_ids"`
 	Action     BulkAction `json:"action"`
@@ -44,10 +50,10 @@ func registerBulkRoutes(mux *http.ServeMux, app *App) {
 			writeMutationError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"updated": result.Updated,
-			"removed": result.Removed,
-			"state":   app.StateSnapshot(),
+		writeJSON(w, http.StatusOK, bulkActionResponsePayload{
+			Updated: result.Updated,
+			Removed: result.Removed,
+			State:   app.StateSnapshot(),
 		})
 	})
 }

@@ -338,6 +338,8 @@ func writeMutationError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusNotFound, err)
 	case errors.Is(err, errCheckInProgress):
 		writeAPIError(w, http.StatusConflict, err)
+	case errors.Is(err, errStateSave):
+		writeAPIError(w, http.StatusInternalServerError, err)
 	default:
 		writeAPIError(w, http.StatusBadRequest, err)
 	}

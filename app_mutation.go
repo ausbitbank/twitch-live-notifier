@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -23,7 +24,7 @@ func (a *App) addActivityLocked(level LogLevel, message string) {
 func (a *App) persistLocked() error {
 	if err := saveConfig(a.configPath, a.cfg); err != nil {
 		a.addActivityLocked(deliveryLevelError, err.Error())
-		return err
+		return fmt.Errorf("%w: %w", errStateSave, err)
 	}
 	return nil
 }
