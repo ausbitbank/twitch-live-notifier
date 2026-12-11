@@ -194,18 +194,22 @@ func fetchTwitchBatchOnce(ctx context.Context, logins []string) (map[string]*twi
 	return parsed.Data, 0, false, nil
 }
 
+func newTwitchBatchResult(login string, user *twitchUser, err error) twitchBatchResult {
+	if user != nil && strings.TrimSpace(user.DisplayName) == "" {
+		user.DisplayName = login
+	}
+	return twitchBatchResult{Login: login, User: user, Err: err}
+}
+
 func buildTwitchBatchResultSet(logins []string, data map[string]*twitchUser) map[string]twitchBatchResult {
 	results := make(map[string]twitchBatchResult, len(logins))
 	for index, login := range logins {
 		user := data[batchAlias(index)]
 		if user == nil {
-			results[login] = twitchBatchResult{Login: login, Err: errTwitchChannelNotFound}
+			results[login] = newTwitchBatchResult(login, nil, errTwitchChannelNotFound)
 			continue
 		}
-		if strings.TrimSpace(user.DisplayName) == "" {
-			user.DisplayName = login
-		}
-		results[login] = twitchBatchResult{Login: login, User: user}
+		results[login] = newTwitchBatchResult(login, user, nil)
 	}
 	return results
 }
@@ -234,7 +238,7 @@ func fetchTwitchBatchSingles(ctx context.Context, logins []string) map[string]tw
 
 			user, err := fetchTwitchChannel(ctx, login)
 			mu.Lock()
-			results[login] = twitchBatchResult{Login: login, User: user, Err: err}
+			results[login] = newTwitchBatchResult(login, user, err)
 			mu.Unlock()
 		}(login)
 	}

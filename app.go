@@ -447,13 +447,17 @@ func (a *App) mutateConfig(fn func(cfg *Config) error) error {
 	})
 }
 
-func (a *App) webhookIndexLocked(id string) int {
-	for i, webhook := range a.cfg.Webhooks {
+func webhookIndexIn(cfg *Config, id string) int {
+	for i, webhook := range cfg.Webhooks {
 		if webhook.ID == id {
 			return i
 		}
 	}
 	return -1
+}
+
+func (a *App) webhookIndexLocked(id string) int {
+	return webhookIndexIn(&a.cfg, id)
 }
 
 func findWebhook(webhooks []Webhook, id string) *Webhook {

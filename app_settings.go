@@ -30,11 +30,12 @@ func (a *App) UpdateSettings(settings Settings) error {
 }
 
 func (a *App) TogglePause() (bool, error) {
-	a.mu.Lock()
-	paused := !a.cfg.Settings.Paused
-	a.cfg.Settings.Paused = paused
-	err := a.persistLocked()
-	a.mu.Unlock()
+	paused := false
+	err := a.mutateConfig(func(cfg *Config) error {
+		paused = !cfg.Settings.Paused
+		cfg.Settings.Paused = paused
+		return nil
+	})
 	if err != nil {
 		return paused, err
 	}

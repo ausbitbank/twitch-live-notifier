@@ -14,16 +14,16 @@ func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
 		return err
 	}
 
-	a.mu.Lock()
-	index := a.channelIndexLocked(id)
-	if index < 0 {
-		a.mu.Unlock()
-		return errChannelNotFound
-	}
-	a.cfg.Channels[index].Filters = validated
-	name := a.cfg.Channels[index].DisplayName
-	err = a.persistLocked()
-	a.mu.Unlock()
+	name := ""
+	err = a.mutateConfig(func(cfg *Config) error {
+		index := channelIndexIn(cfg, id)
+		if index < 0 {
+			return errChannelNotFound
+		}
+		cfg.Channels[index].Filters = validated
+		name = cfg.Channels[index].DisplayName
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -97,33 +97,35 @@ func (a *App) AddChannelContext(ctx context.Context, loginInput string) (Channel
 }
 
 func (a *App) RemoveChannel(id string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	index := a.channelIndexLocked(id)
-	if index < 0 {
-		return errChannelNotFound
+	name := ""
+	err := a.mutateState(func(cfg *Config, statuses map[string]ChannelStatus) (bool, error) {
+		index := channelIndexIn(cfg, id)
+		if index < 0 {
+			return false, errChannelNotFound
+		}
+		name = cfg.Channels[index].DisplayName
+		cfg.Channels = append(cfg.Channels[:index], cfg.Channels[index+1:]...)
+		delete(statuses, id)
+		return true, nil
+	})
+	if err != nil {
+		return err
 	}
-	name := a.cfg.Channels[index].DisplayName
-	a.cfg.Channels = append(a.cfg.Channels[:index], a.cfg.Channels[index+1:]...)
-	delete(a.statuses, id)
-	err := a.persistLocked()
-	if err == nil {
-		a.addActivityLocked(deliveryLevelInfo, "Removed "+name+".")
-	}
-	return err
+	a.addActivity(deliveryLevelInfo, "Removed "+name+".")
+	return nil
 }
 
 func (a *App) SetChannelEnabled(id string, enabled bool) error {
-	a.mu.Lock()
-	index := a.channelIndexLocked(id)
-	if index < 0 {
-		a.mu.Unlock()
-		return errChannelNotFound
-	}
-	a.cfg.Channels[index].Enabled = enabled
-	name := a.cfg.Channels[index].DisplayName
-	err := a.persistLocked()
-	a.mu.Unlock()
+	name := ""
+	err := a.mutateConfig(func(cfg *Config) error {
+		index := channelIndexIn(cfg, id)
+		if index < 0 {
+			return errChannelNotFound
+		}
+		cfg.Channels[index].Enabled = enabled
+		name = cfg.Channels[index].DisplayName
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -144,20 +146,20 @@ func (a *App) SetChannelDiscordID(id, rawDiscordID string) error {
 		return err
 	}
 
-	a.mu.Lock()
-	index := a.channelIndexLocked(id)
-	if index < 0 {
-		a.mu.Unlock()
-		return errChannelNotFound
-	}
-	if a.cfg.Channels[index].DiscordID == discordID {
-		a.mu.Unlock()
-		return nil
-	}
-	a.cfg.Channels[index].DiscordID = discordID
-	name := a.cfg.Channels[index].DisplayName
-	err = a.persistLocked()
-	a.mu.Unlock()
+	name := ""
+	err = a.mutateState(func(cfg *Config, _ map[string]ChannelStatus) (bool, error) {
+		index := channelIndexIn(cfg, id)
+		if index < 0 {
+			return false, errChannelNotFound
+		}
+		if cfg.Channels[index].DiscordID == discordID {
+			name = cfg.Channels[index].DisplayName
+			return false, nil
+		}
+		cfg.Channels[index].DiscordID = discordID
+		name = cfg.Channels[index].DisplayName
+		return true, nil
+	})
 	if err != nil {
 		return err
 	}
@@ -170,36 +172,35 @@ func (a *App) SetChannelDiscordID(id, rawDiscordID string) error {
 }
 
 func (a *App) SetDestinations(channelID string, webhookIDs []string) error {
-	a.mu.Lock()
-	index := a.channelIndexLocked(channelID)
-	if index < 0 {
-		a.mu.Unlock()
-		return errChannelNotFound
-	}
-
-	existing := make(map[string]Destination)
-	for _, destination := range a.cfg.Channels[index].Destinations {
-		existing[destination.WebhookID] = destination
-	}
-	selected := make(map[string]bool, len(webhookIDs))
-	destinations := make([]Destination, 0, len(webhookIDs))
+	name := ""
 	added := false
-	for _, webhookID := range webhookIDs {
-		if selected[webhookID] || a.webhookIndexLocked(webhookID) < 0 {
-			continue
+	err := a.mutateConfig(func(cfg *Config) error {
+		index := channelIndexIn(cfg, channelID)
+		if index < 0 {
+			return errChannelNotFound
 		}
-		selected[webhookID] = true
-		if destination, ok := existing[webhookID]; ok {
-			destinations = append(destinations, destination)
-		} else {
-			destinations = append(destinations, Destination{WebhookID: webhookID})
-			added = true
+		existing := make(map[string]Destination)
+		for _, destination := range cfg.Channels[index].Destinations {
+			existing[destination.WebhookID] = destination
 		}
-	}
-	name := a.cfg.Channels[index].DisplayName
-	a.cfg.Channels[index].Destinations = destinations
-	err := a.persistLocked()
-	a.mu.Unlock()
+		selected := make(map[string]bool, len(webhookIDs))
+		destinations := make([]Destination, 0, len(webhookIDs))
+		for _, webhookID := range webhookIDs {
+			if selected[webhookID] || webhookIndexIn(cfg, webhookID) < 0 {
+				continue
+			}
+			selected[webhookID] = true
+			if destination, ok := existing[webhookID]; ok {
+				destinations = append(destinations, destination)
+			} else {
+				destinations = append(destinations, Destination{WebhookID: webhookID})
+				added = true
+			}
+		}
+		name = cfg.Channels[index].DisplayName
+		cfg.Channels[index].Destinations = destinations
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -220,35 +221,34 @@ func (a *App) SetRouteTemplate(channelID, webhookID string, template *Template) 
 		validated = &value
 	}
 
-	a.mu.Lock()
-	channelIndex := a.channelIndexLocked(channelID)
-	if channelIndex < 0 {
-		a.mu.Unlock()
-		return errChannelNotFound
-	}
-	webhookIndex := a.webhookIndexLocked(webhookID)
-	if webhookIndex < 0 {
-		a.mu.Unlock()
-		return errDestinationNotFound
-	}
-	found := false
-	for i := range a.cfg.Channels[channelIndex].Destinations {
-		destination := &a.cfg.Channels[channelIndex].Destinations[i]
-		if destination.WebhookID != webhookID {
-			continue
+	channelName := ""
+	webhookLabel := ""
+	err := a.mutateConfig(func(cfg *Config) error {
+		channelIndex := channelIndexIn(cfg, channelID)
+		if channelIndex < 0 {
+			return errChannelNotFound
 		}
-		destination.Template = validated
-		found = true
-		break
-	}
-	if !found {
-		a.mu.Unlock()
-		return errors.New("this streamer is not connected to that destination")
-	}
-	channelName := a.cfg.Channels[channelIndex].DisplayName
-	webhookLabel := a.cfg.Webhooks[webhookIndex].Label
-	err := a.persistLocked()
-	a.mu.Unlock()
+		webhookIndex := webhookIndexIn(cfg, webhookID)
+		if webhookIndex < 0 {
+			return errDestinationNotFound
+		}
+		found := false
+		for i := range cfg.Channels[channelIndex].Destinations {
+			destination := &cfg.Channels[channelIndex].Destinations[i]
+			if destination.WebhookID != webhookID {
+				continue
+			}
+			destination.Template = validated
+			found = true
+			break
+		}
+		if !found {
+			return errors.New("this streamer is not connected to that destination")
+		}
+		channelName = cfg.Channels[channelIndex].DisplayName
+		webhookLabel = cfg.Webhooks[webhookIndex].Label
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -266,43 +266,45 @@ func (a *App) AddWebhookInput(input WebhookInput) (Webhook, error) {
 		return Webhook{}, err
 	}
 
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, webhook := range a.cfg.Webhooks {
-		if strings.EqualFold(webhook.Label, validated.Label) {
-			return Webhook{}, fmt.Errorf("a destination called %q already exists", validated.Label)
-		}
-		if webhook.URL == validated.URL {
-			return Webhook{}, errors.New("that Discord webhook is already added")
-		}
-	}
-	webhook := Webhook{
-		ID:            newID(),
-		Label:         validated.Label,
-		URL:           validated.URL,
-		Enabled:       validated.Enabled,
-		RoleIDs:       validated.RoleIDs,
-		Template:      validated.Template,
-		Username:      validated.Username,
-		AvatarURL:     validated.AvatarURL,
-		ThreadID:      validated.ThreadID,
-		Buttons:       validated.Buttons,
-		UpdateSeconds: validated.UpdateSeconds,
-		Cleanup:       validated.Cleanup,
-	}
-	firstWebhook := len(a.cfg.Webhooks) == 0
-	a.cfg.Webhooks = append(a.cfg.Webhooks, webhook)
-	if firstWebhook {
-		for channelIndex := range a.cfg.Channels {
-			if len(a.cfg.Channels[channelIndex].Destinations) == 0 {
-				a.cfg.Channels[channelIndex].Destinations = []Destination{{WebhookID: webhook.ID}}
+	var webhook Webhook
+	err = a.mutateConfig(func(cfg *Config) error {
+		for _, existing := range cfg.Webhooks {
+			if strings.EqualFold(existing.Label, validated.Label) {
+				return fmt.Errorf("a destination called %q already exists", validated.Label)
+			}
+			if existing.URL == validated.URL {
+				return errors.New("that Discord webhook is already added")
 			}
 		}
-	}
-	if err := a.persistLocked(); err != nil {
+		webhook = Webhook{
+			ID:            newID(),
+			Label:         validated.Label,
+			URL:           validated.URL,
+			Enabled:       validated.Enabled,
+			RoleIDs:       validated.RoleIDs,
+			Template:      validated.Template,
+			Username:      validated.Username,
+			AvatarURL:     validated.AvatarURL,
+			ThreadID:      validated.ThreadID,
+			Buttons:       validated.Buttons,
+			UpdateSeconds: validated.UpdateSeconds,
+			Cleanup:       validated.Cleanup,
+		}
+		firstWebhook := len(cfg.Webhooks) == 0
+		cfg.Webhooks = append(cfg.Webhooks, webhook)
+		if firstWebhook {
+			for channelIndex := range cfg.Channels {
+				if len(cfg.Channels[channelIndex].Destinations) == 0 {
+					cfg.Channels[channelIndex].Destinations = []Destination{{WebhookID: webhook.ID}}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return Webhook{}, err
 	}
-	a.addActivityLocked(deliveryLevelSuccess, "Added destination "+validated.Label+".")
+	a.addActivity(deliveryLevelSuccess, "Added destination "+validated.Label+".")
 	return webhook, nil
 }
 
@@ -314,63 +316,62 @@ func (a *App) UpdateWebhookInput(id string, input WebhookInput) (Webhook, error)
 		return Webhook{}, err
 	}
 
-	a.mu.Lock()
-	index := a.webhookIndexLocked(id)
-	if index < 0 {
-		a.mu.Unlock()
-		return Webhook{}, errDestinationNotFound
-	}
-	for i, webhook := range a.cfg.Webhooks {
-		if i == index {
-			continue
+	var webhook Webhook
+	wasEnabled := false
+	urlChanged := false
+	err = a.mutateConfig(func(cfg *Config) error {
+		index := webhookIndexIn(cfg, id)
+		if index < 0 {
+			return errDestinationNotFound
 		}
-		if strings.EqualFold(webhook.Label, validated.Label) {
-			a.mu.Unlock()
-			return Webhook{}, fmt.Errorf("a destination called %q already exists", validated.Label)
+		for i, existing := range cfg.Webhooks {
+			if i == index {
+				continue
+			}
+			if strings.EqualFold(existing.Label, validated.Label) {
+				return fmt.Errorf("a destination called %q already exists", validated.Label)
+			}
+			if existing.URL == validated.URL {
+				return errors.New("that Discord webhook is already added")
+			}
 		}
-		if webhook.URL == validated.URL {
-			a.mu.Unlock()
-			return Webhook{}, errors.New("that Discord webhook is already added")
+		wasEnabled = cfg.Webhooks[index].Enabled
+		urlChanged = cfg.Webhooks[index].URL != validated.URL
+		cfg.Webhooks[index].Label = validated.Label
+		cfg.Webhooks[index].URL = validated.URL
+		cfg.Webhooks[index].Enabled = validated.Enabled
+		cfg.Webhooks[index].RoleIDs = validated.RoleIDs
+		cfg.Webhooks[index].Template = validated.Template
+		cfg.Webhooks[index].Username = validated.Username
+		cfg.Webhooks[index].AvatarURL = validated.AvatarURL
+		cfg.Webhooks[index].ThreadID = validated.ThreadID
+		cfg.Webhooks[index].Buttons = validated.Buttons
+		cfg.Webhooks[index].UpdateSeconds = validated.UpdateSeconds
+		cfg.Webhooks[index].Cleanup = validated.Cleanup
+		if urlChanged || (validated.Enabled && !wasEnabled) {
+			cfg.Webhooks[index].Invalid = false
+			cfg.Webhooks[index].LastError = ""
+			cfg.Webhooks[index].LastErrorAt = ""
+			cfg.Webhooks[index].ConsecutiveFailures = 0
 		}
-	}
-
-	wasEnabled := a.cfg.Webhooks[index].Enabled
-	urlChanged := a.cfg.Webhooks[index].URL != validated.URL
-	a.cfg.Webhooks[index].Label = validated.Label
-	a.cfg.Webhooks[index].URL = validated.URL
-	a.cfg.Webhooks[index].Enabled = validated.Enabled
-	a.cfg.Webhooks[index].RoleIDs = validated.RoleIDs
-	a.cfg.Webhooks[index].Template = validated.Template
-	a.cfg.Webhooks[index].Username = validated.Username
-	a.cfg.Webhooks[index].AvatarURL = validated.AvatarURL
-	a.cfg.Webhooks[index].ThreadID = validated.ThreadID
-	a.cfg.Webhooks[index].Buttons = validated.Buttons
-	a.cfg.Webhooks[index].UpdateSeconds = validated.UpdateSeconds
-	a.cfg.Webhooks[index].Cleanup = validated.Cleanup
-	if urlChanged || (validated.Enabled && !wasEnabled) {
-		a.cfg.Webhooks[index].Invalid = false
-		a.cfg.Webhooks[index].LastError = ""
-		a.cfg.Webhooks[index].LastErrorAt = ""
-		a.cfg.Webhooks[index].ConsecutiveFailures = 0
-	}
-	if urlChanged {
-		for channelIndex := range a.cfg.Channels {
-			for destinationIndex := range a.cfg.Channels[channelIndex].Destinations {
-				if a.cfg.Channels[channelIndex].Destinations[destinationIndex].WebhookID == id {
-					a.cfg.Channels[channelIndex].Destinations[destinationIndex].LastStreamID = ""
-					a.cfg.Channels[channelIndex].Destinations[destinationIndex].LastPostedAt = ""
-					a.cfg.Channels[channelIndex].Destinations[destinationIndex].RetryUntil = ""
-					a.cfg.Channels[channelIndex].Destinations[destinationIndex].LiveMessage = nil
+		if urlChanged {
+			for channelIndex := range cfg.Channels {
+				for destinationIndex := range cfg.Channels[channelIndex].Destinations {
+					if cfg.Channels[channelIndex].Destinations[destinationIndex].WebhookID == id {
+						cfg.Channels[channelIndex].Destinations[destinationIndex].LastStreamID = ""
+						cfg.Channels[channelIndex].Destinations[destinationIndex].LastPostedAt = ""
+						cfg.Channels[channelIndex].Destinations[destinationIndex].RetryUntil = ""
+						cfg.Channels[channelIndex].Destinations[destinationIndex].LiveMessage = nil
+					}
 				}
 			}
 		}
-	}
-	if err := a.persistLocked(); err != nil {
-		a.mu.Unlock()
+		webhook = cfg.Webhooks[index]
+		return nil
+	})
+	if err != nil {
 		return Webhook{}, err
 	}
-	webhook := a.cfg.Webhooks[index]
-	a.mu.Unlock()
 	a.addActivity(deliveryLevelInfo, "Updated destination "+validated.Label+".")
 	if validated.Enabled && (!wasEnabled || urlChanged) && a.enableAutoCheck {
 		a.StartCheck()
@@ -430,26 +431,28 @@ func validateWebhookInput(input WebhookInput) (WebhookInput, error) {
 }
 
 func (a *App) RemoveWebhook(id string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	index := a.webhookIndexLocked(id)
-	if index < 0 {
-		return errDestinationNotFound
-	}
-	label := a.cfg.Webhooks[index].Label
-	a.cfg.Webhooks = append(a.cfg.Webhooks[:index], a.cfg.Webhooks[index+1:]...)
-	for channelIndex := range a.cfg.Channels {
-		filtered := a.cfg.Channels[channelIndex].Destinations[:0]
-		for _, destination := range a.cfg.Channels[channelIndex].Destinations {
-			if destination.WebhookID != id {
-				filtered = append(filtered, destination)
-			}
+	label := ""
+	err := a.mutateConfig(func(cfg *Config) error {
+		index := webhookIndexIn(cfg, id)
+		if index < 0 {
+			return errDestinationNotFound
 		}
-		a.cfg.Channels[channelIndex].Destinations = filtered
+		label = cfg.Webhooks[index].Label
+		cfg.Webhooks = append(cfg.Webhooks[:index], cfg.Webhooks[index+1:]...)
+		for channelIndex := range cfg.Channels {
+			filtered := cfg.Channels[channelIndex].Destinations[:0]
+			for _, destination := range cfg.Channels[channelIndex].Destinations {
+				if destination.WebhookID != id {
+					filtered = append(filtered, destination)
+				}
+			}
+			cfg.Channels[channelIndex].Destinations = filtered
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	err := a.persistLocked()
-	if err == nil {
-		a.addActivityLocked(deliveryLevelInfo, "Removed destination "+label+".")
-	}
-	return err
+	a.addActivity(deliveryLevelInfo, "Removed destination "+label+".")
+	return nil
 }

@@ -50,28 +50,7 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 	}
 
 	status := statusFromUser(user, now)
-	a.mu.Lock()
-	profileChanged := false
-	if index := a.channelIndexLocked(channel.ID); index >= 0 {
-		displayName := displayNameFor(user, channel.Login)
-		if a.cfg.Channels[index].DisplayName != displayName {
-			a.cfg.Channels[index].DisplayName = displayName
-			profileChanged = true
-		}
-		if a.cfg.Channels[index].AvatarURL != user.ProfileImageURL {
-			a.cfg.Channels[index].AvatarURL = user.ProfileImageURL
-			profileChanged = true
-		}
-		if a.cfg.Channels[index].BannerURL != user.BannerImageURL {
-			a.cfg.Channels[index].BannerURL = user.BannerImageURL
-			profileChanged = true
-		}
-	}
-	a.statuses[channel.ID] = status
-	if profileChanged {
-		a.persistLocked()
-	}
-	a.mu.Unlock()
+	a.applyChannelStatus(channel, user, status)
 
 	if status.Live && !previous.Live {
 		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("%s is live on Twitch.", displayNameFor(user, channel.Login)))
@@ -102,6 +81,46 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 		return 0, nil
 	}
 
+	posted, postErrors := a.deliverToDestinations(ctx, channel, webhooks, info, now)
+	if len(postErrors) > 0 {
+		a.mu.Lock()
+		status = a.statuses[channel.ID]
+		status.Error = postErrors.Error()
+		a.statuses[channel.ID] = status
+		a.mu.Unlock()
+		return posted, postErrors
+	}
+	return posted, nil
+}
+
+// applyChannelStatus stores the latest Twitch status and syncs profile fields.
+func (a *App) applyChannelStatus(channel Channel, user *twitchUser, status ChannelStatus) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if index := a.channelIndexLocked(channel.ID); index >= 0 {
+		changed := false
+		displayName := displayNameFor(user, channel.Login)
+		if a.cfg.Channels[index].DisplayName != displayName {
+			a.cfg.Channels[index].DisplayName = displayName
+			changed = true
+		}
+		if a.cfg.Channels[index].AvatarURL != user.ProfileImageURL {
+			a.cfg.Channels[index].AvatarURL = user.ProfileImageURL
+			changed = true
+		}
+		if a.cfg.Channels[index].BannerURL != user.BannerImageURL {
+			a.cfg.Channels[index].BannerURL = user.BannerImageURL
+			changed = true
+		}
+		if changed {
+			_ = a.persistLocked()
+		}
+	}
+	a.statuses[channel.ID] = status
+}
+
+// deliverToDestinations posts or updates every eligible destination for one live stream.
+func (a *App) deliverToDestinations(ctx context.Context, channel Channel, webhooks []Webhook, info StreamInfo, now time.Time) (int, destinationErrors) {
 	posted := 0
 	var postErrors destinationErrors
 	for _, destination := range channel.Destinations {
@@ -136,16 +155,7 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 		record.MessageURL = result.MessageURL()
 		a.recordDelivery(record)
 	}
-
-	if len(postErrors) > 0 {
-		a.mu.Lock()
-		status = a.statuses[channel.ID]
-		status.Error = postErrors.Error()
-		a.statuses[channel.ID] = status
-		a.mu.Unlock()
-		return posted, postErrors
-	}
-	return posted, nil
+	return posted, postErrors
 }
 
 // destinationError keeps the failing destination's identity alongside its
