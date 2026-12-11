@@ -112,6 +112,7 @@ const (
 	minLiveUpdateSeconds = 60
 	maxLiveUpdateSeconds = 3600
 	maxWebhookButtons    = 5
+	maxButtonLabel       = 80
 )
 
 // TemplateButton is a link button attached to a webhook message. Labels and

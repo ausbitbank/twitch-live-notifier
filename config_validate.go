@@ -120,7 +120,7 @@ func normalizeButtons(input []TemplateButton) ([]TemplateButton, error) {
 		if label == "" {
 			return nil, errors.New("every link button needs a label")
 		}
-		if utf8.RuneCountInString(label) > 80 {
+		if utf8.RuneCountInString(label) > maxButtonLabel {
 			return nil, errors.New("button labels must be 80 characters or fewer")
 		}
 		if buttonURL == "" {

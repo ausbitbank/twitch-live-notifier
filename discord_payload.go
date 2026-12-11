@@ -165,8 +165,8 @@ func buildLinkComponents(webhook Webhook, template Template, info StreamInfo, no
 		if label == "" || target == "" {
 			continue
 		}
-		if utf8.RuneCountInString(label) > 80 {
-			label = string([]rune(label)[:80])
+		if utf8.RuneCountInString(label) > maxButtonLabel {
+			label = string([]rune(label)[:maxButtonLabel])
 		}
 		parsed, err := url.Parse(target)
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {

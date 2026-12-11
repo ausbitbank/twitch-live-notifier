@@ -30,9 +30,7 @@ type twitchBatchResult struct {
 
 type twitchBatchGQLResponse struct {
 	Data   map[string]*twitchUser `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+	Errors []twitchGQLError       `json:"errors"`
 }
 
 // twitchBatchResultSet is a total lookup over a batch fetch: missing or
@@ -117,10 +115,15 @@ func fetchTwitchChannelsBatch(ctx context.Context, logins []string) twitchBatchR
 	}
 	wg.Wait()
 
-	// A batch cancelled before it started still needs a result per login.
+	// A batch cancelled before it started still needs a result per login, but
+	// must not report cancellation as a missing channel.
 	for _, login := range normalized {
 		if _, ok := results[login]; !ok {
-			results[login] = twitchBatchResult{Login: login, Err: errTwitchChannelNotFound}
+			err := ctx.Err()
+			if err == nil {
+				err = errTwitchChannelNotFound
+			}
+			results[login] = twitchBatchResult{Login: login, Err: err}
 		}
 	}
 	return results
@@ -168,12 +171,8 @@ func fetchTwitchBatchOnce(ctx context.Context, logins []string) (map[string]*twi
 		return nil, 0, false, fmt.Errorf("Twitch returned an invalid response: %w", err)
 	}
 	if len(parsed.Data) == 0 {
-		if len(parsed.Errors) > 0 {
-			message := strings.TrimSpace(parsed.Errors[0].Message)
-			if message == "" {
-				message = "unknown API error"
-			}
-			return nil, 0, false, fmt.Errorf("Twitch API error: %s", message)
+		if err := twitchErrorMessage(parsed.Errors); err != nil {
+			return nil, 0, false, err
 		}
 		return nil, 0, false, errors.New("Twitch returned an empty batch response")
 	}
@@ -219,30 +218,14 @@ func buildTwitchBatchResultSet(logins []string, data map[string]*twitchUser) map
 // a time keeps the total in-flight count bounded by the batch concurrency.
 func fetchTwitchBatchSingles(ctx context.Context, logins []string) map[string]twitchBatchResult {
 	results := make(map[string]twitchBatchResult, len(logins))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 1)
 	for _, login := range logins {
-		wg.Add(1)
-		go func(login string) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-			case <-ctx.Done():
-				mu.Lock()
-				results[login] = twitchBatchResult{Login: login, Err: ctx.Err()}
-				mu.Unlock()
-				return
-			}
-			defer func() { <-sem }()
-
-			user, err := fetchTwitchChannel(ctx, login)
-			mu.Lock()
-			results[login] = newTwitchBatchResult(login, user, err)
-			mu.Unlock()
-		}(login)
+		if err := ctx.Err(); err != nil {
+			results[login] = twitchBatchResult{Login: login, Err: err}
+			continue
+		}
+		user, err := fetchTwitchChannel(ctx, login)
+		results[login] = newTwitchBatchResult(login, user, err)
 	}
-	wg.Wait()
 	return results
 }
 

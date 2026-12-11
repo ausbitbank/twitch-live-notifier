@@ -115,13 +115,26 @@ type twitchUser struct {
 	} `json:"videos"`
 }
 
+type twitchGQLError struct {
+	Message string `json:"message"`
+}
+
+func twitchErrorMessage(errors []twitchGQLError) error {
+	if len(errors) == 0 {
+		return nil
+	}
+	message := strings.TrimSpace(errors[0].Message)
+	if message == "" {
+		message = "unknown API error"
+	}
+	return fmt.Errorf("Twitch API error: %s", message)
+}
+
 type twitchGQLResponse struct {
 	Data struct {
 		User *twitchUser `json:"user"`
 	} `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+	Errors []twitchGQLError `json:"errors"`
 }
 
 // retryTwitch runs attempt until it succeeds, the failure is not retryable, or
@@ -241,12 +254,8 @@ func fetchTwitchChannelAttempt(ctx context.Context, login string) (*twitchUser, 
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, 0, false, fmt.Errorf("Twitch returned an invalid response: %w", err)
 	}
-	if len(parsed.Errors) > 0 {
-		message := strings.TrimSpace(parsed.Errors[0].Message)
-		if message == "" {
-			message = "unknown API error"
-		}
-		return nil, 0, false, fmt.Errorf("Twitch API error: %s", message)
+	if err := twitchErrorMessage(parsed.Errors); err != nil {
+		return nil, 0, false, err
 	}
 	if parsed.Data.User == nil {
 		return nil, 0, false, errTwitchChannelNotFound
