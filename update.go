@@ -108,10 +108,16 @@ func (a *App) updateChecksEnabled() bool {
 
 func (a *App) cachedUpdateStatus() UpdateStatus {
 	a.mu.RLock()
-	defer a.mu.RUnlock()
 	status := a.updateStatus
+	manager := a.updates
+	a.mu.RUnlock()
 	if status.CurrentVersion == "" {
 		status.CurrentVersion = Version
+	}
+	if manager != nil {
+		if job := manager.Current(); job.ID != "" || job.Status != updateJobIdle {
+			status.InstallJob = &job
+		}
 	}
 	return status
 }
@@ -632,13 +638,6 @@ func (a *App) storeUpdateStatus(status UpdateStatus) {
 		status.InstallJob = a.updateStatus.InstallJob
 	}
 	a.updateStatus = status
-	a.mu.Unlock()
-}
-
-func (a *App) storeInstallJob(job UpdateJob) {
-	a.mu.Lock()
-	copy := job
-	a.updateStatus.InstallJob = &copy
 	a.mu.Unlock()
 }
 

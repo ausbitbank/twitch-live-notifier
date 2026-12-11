@@ -42,6 +42,8 @@ type State struct {
 	Activity              []Activity               `json:"activity"`
 	Checking              bool                     `json:"checking"`
 	LastCheck             string                   `json:"last_check,omitempty"`
+	LastCheckSummary      CheckSummary             `json:"last_check_summary"`
+	LastCheckError        string                   `json:"last_check_error,omitempty"`
 	DataDir               string                   `json:"data_dir"`
 	Platform              string                   `json:"platform"`
 	StartAtLoginSupported bool                     `json:"start_at_login_supported"`
@@ -66,23 +68,25 @@ type CheckSummary struct {
 const defaultCheckTimeout = 15 * time.Minute
 
 type App struct {
-	mu              sync.RWMutex
-	cfg             Config
-	configPath      string
-	statuses        map[string]ChannelStatus
-	activity        []Activity
-	checking        bool
-	lastCheck       time.Time
-	startedAt       time.Time
-	wake            chan struct{}
-	ctx             context.Context
-	cancel          context.CancelFunc
-	onQuit          func()
-	enableAutoCheck bool
-	updateStatus    UpdateStatus
-	updates         *UpdateManager
-	history         *deliveryLog
-	discordLimiter  *discordRateLimiter
+	mu               sync.RWMutex
+	cfg              Config
+	configPath       string
+	statuses         map[string]ChannelStatus
+	activity         []Activity
+	checking         bool
+	lastCheck        time.Time
+	lastCheckSummary CheckSummary
+	lastCheckError   string
+	startedAt        time.Time
+	wake             chan struct{}
+	ctx              context.Context
+	cancel           context.CancelFunc
+	onQuit           func()
+	enableAutoCheck  bool
+	updateStatus     UpdateStatus
+	updates          *UpdateManager
+	history          *deliveryLog
+	discordLimiter   *discordRateLimiter
 
 	twitchMu      sync.Mutex
 	twitchImports map[string]*twitchImportSession
@@ -103,7 +107,7 @@ func NewApp(configPath string) (*App, error) {
 		enableAutoCheck: true,
 		twitchImports:   make(map[string]*twitchImportSession),
 	}
-	app.updates = NewUpdateManager(app)
+	app.updates = NewUpdateManager(app.cachedUpdateStatus)
 	app.history = newDeliveryLog(filepath.Dir(configPath))
 	app.discordLimiter = newDiscordRateLimiter()
 	return app, nil
@@ -205,9 +209,9 @@ func (a *App) checkParentContext() context.Context {
 	return a.ctx
 }
 
-// spawnCheck runs one check body in the background with the standard timeout
-// and always clears the checking flag, whether the body succeeds or not.
-func (a *App) spawnCheck(run func(context.Context)) {
+// spawnCheck runs one check body in the background with the standard timeout,
+// records the structured result, and always clears the checking flag.
+func (a *App) spawnCheck(run func(context.Context) (CheckSummary, error)) {
 	parent := a.checkParentContext()
 	if parent == nil {
 		// Start was never called; do not run an uncancellable check.
@@ -215,11 +219,23 @@ func (a *App) spawnCheck(run func(context.Context)) {
 		return
 	}
 	go func() {
-		defer a.finishCheck()
 		ctx, cancel := context.WithTimeout(parent, defaultCheckTimeout)
 		defer cancel()
-		run(ctx)
+		summary, err := run(ctx)
+		a.recordCheckResult(summary, err)
+		a.finishCheck()
 	}()
+}
+
+func (a *App) recordCheckResult(summary CheckSummary, err error) {
+	a.mu.Lock()
+	a.lastCheckSummary = summary
+	if err != nil {
+		a.lastCheckError = err.Error()
+	} else {
+		a.lastCheckError = ""
+	}
+	a.mu.Unlock()
 }
 
 // RequestCheck starts an asynchronous check. It returns false when the app has
@@ -235,8 +251,8 @@ func (a *App) RequestCheck() bool {
 		return false
 	}
 	a.mu.Unlock()
-	a.spawnCheck(func(ctx context.Context) {
-		_, _ = a.runCheck(ctx)
+	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
+		return a.runCheck(ctx)
 	})
 	return true
 }
@@ -261,12 +277,13 @@ func (a *App) StartChannelCheck(id string) (bool, error) {
 	webhooks := append([]Webhook(nil), a.cfg.Webhooks...)
 	a.mu.Unlock()
 
-	a.spawnCheck(func(ctx context.Context) {
+	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
 		// Use the same batched fetch path as the scheduled monitor so manual
 		// and automatic checks cannot drift.
 		results := fetchTwitchChannelsBatchContext(ctx, []string{channel.Login})
 		result := results.Lookup(channel.Login)
-		_, _ = a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
+		posted, err := a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
+		return CheckSummary{Channels: 1, Posted: posted}, err
 	})
 	return true, nil
 }
@@ -278,7 +295,9 @@ func (a *App) RunCheckNow(ctx context.Context) (CheckSummary, error) {
 	defer a.finishCheck()
 	ctx, cancel := context.WithTimeout(ctx, defaultCheckTimeout)
 	defer cancel()
-	return a.runCheck(ctx)
+	summary, err := a.runCheck(ctx)
+	a.recordCheckResult(summary, err)
+	return summary, err
 }
 
 func (a *App) runCheck(ctx context.Context) (CheckSummary, error) {
@@ -377,6 +396,8 @@ func (a *App) DashboardState() State {
 	activity := append([]Activity(nil), a.activity...)
 	checking := a.checking
 	lastCheck := a.lastCheck
+	lastCheckSummary := a.lastCheckSummary
+	lastCheckError := a.lastCheckError
 	dataDir := filepath.Dir(a.configPath)
 	update := a.updateStatus
 	a.mu.RUnlock()
@@ -401,6 +422,8 @@ func (a *App) DashboardState() State {
 		Activity:              activity,
 		Checking:              checking,
 		LastCheck:             lastCheckText,
+		LastCheckSummary:      lastCheckSummary,
+		LastCheckError:        lastCheckError,
 		DataDir:               dataDir,
 		Platform:              platformName(),
 		StartAtLoginSupported: startAtLoginSupported(),
@@ -505,7 +528,15 @@ func (a *App) persistLocked() error {
 }
 
 func (a *App) channelIndexLocked(id string) int {
-	for i, channel := range a.cfg.Channels {
+	return channelIndexIn(&a.cfg, id)
+}
+
+func (a *App) channelByLoginLocked(login string) *Channel {
+	return channelByLoginIn(&a.cfg, login)
+}
+
+func channelIndexIn(cfg *Config, id string) int {
+	for i, channel := range cfg.Channels {
 		if channel.ID == id {
 			return i
 		}
@@ -513,13 +544,50 @@ func (a *App) channelIndexLocked(id string) int {
 	return -1
 }
 
-func (a *App) channelByLoginLocked(login string) *Channel {
-	for i := range a.cfg.Channels {
-		if strings.EqualFold(a.cfg.Channels[i].Login, login) {
-			return &a.cfg.Channels[i]
+func channelByLoginIn(cfg *Config, login string) *Channel {
+	for i := range cfg.Channels {
+		if strings.EqualFold(cfg.Channels[i].Login, login) {
+			return &cfg.Channels[i]
 		}
 	}
 	return nil
+}
+
+// mutateState applies fn to cloned config and status snapshots under the write
+// lock. When fn reports a change, the config is normalized and persisted; a
+// failure restores both snapshots so callers never see a partial write.
+func (a *App) mutateState(fn func(cfg *Config, statuses map[string]ChannelStatus) (bool, error)) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	previousCfg := a.cfg
+	previousStatuses := a.statuses
+	nextCfg := cloneConfig(a.cfg)
+	nextStatuses := make(map[string]ChannelStatus, len(a.statuses))
+	for id, status := range a.statuses {
+		nextStatuses[id] = status
+	}
+	changed, err := fn(&nextCfg, nextStatuses)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	normalizeConfig(&nextCfg)
+	a.cfg = nextCfg
+	a.statuses = nextStatuses
+	if err := a.persistLocked(); err != nil {
+		a.cfg = previousCfg
+		a.statuses = previousStatuses
+		return err
+	}
+	return nil
+}
+
+func (a *App) mutateConfig(fn func(cfg *Config) error) error {
+	return a.mutateState(func(cfg *Config, _ map[string]ChannelStatus) (bool, error) {
+		return true, fn(cfg)
+	})
 }
 
 func (a *App) webhookIndexLocked(id string) int {

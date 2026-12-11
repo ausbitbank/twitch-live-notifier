@@ -82,96 +82,86 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 		assignedWebhooks = selected
 	}
 
-	a.mu.Lock()
-	backupChannels := append([]Channel(nil), a.cfg.Channels...)
-	backupStatuses := make(map[string]ChannelStatus, len(a.statuses))
-	for channelID, status := range a.statuses {
-		backupStatuses[channelID] = status
-	}
-
 	response := bulkActionResponse{}
 	changed := false
-	switch action {
-	case "enable", "disable":
-		want := action == "enable"
-		for _, channelID := range ids {
-			index := a.channelIndexLocked(channelID)
-			if index < 0 {
-				continue
-			}
-			response.Updated++
-			if a.cfg.Channels[index].Enabled != want {
-				a.cfg.Channels[index].Enabled = want
-				changed = true
-			}
-		}
-	case "delete":
-		selected := make(map[string]bool, len(ids))
-		for _, channelID := range ids {
-			selected[channelID] = true
-		}
-		remaining := make([]Channel, 0, len(a.cfg.Channels))
-		for _, channel := range a.cfg.Channels {
-			if selected[channel.ID] {
-				delete(a.statuses, channel.ID)
-				response.Removed++
-				changed = true
-				continue
-			}
-			remaining = append(remaining, channel)
-		}
-		a.cfg.Channels = remaining
-	case "assign", "unassign":
-		selected := make(map[string]bool, len(assignedWebhooks))
-		for _, webhookID := range assignedWebhooks {
-			selected[webhookID] = true
-		}
-		for _, channelID := range ids {
-			index := a.channelIndexLocked(channelID)
-			if index < 0 {
-				continue
-			}
-			response.Updated++
-			destinations := append([]Destination(nil), a.cfg.Channels[index].Destinations...)
-			if action == "assign" {
-				existing := make(map[string]bool, len(destinations))
-				for _, destination := range destinations {
-					existing[destination.WebhookID] = true
+	err := a.mutateState(func(cfg *Config, statuses map[string]ChannelStatus) (bool, error) {
+		switch action {
+		case "enable", "disable":
+			want := action == "enable"
+			for _, channelID := range ids {
+				index := channelIndexIn(cfg, channelID)
+				if index < 0 {
+					continue
 				}
-				for _, webhookID := range assignedWebhooks {
-					if existing[webhookID] {
-						continue
-					}
-					existing[webhookID] = true
-					destinations = append(destinations, Destination{WebhookID: webhookID})
+				response.Updated++
+				if cfg.Channels[index].Enabled != want {
+					cfg.Channels[index].Enabled = want
 					changed = true
 				}
-			} else {
-				filtered := make([]Destination, 0, len(destinations))
-				for _, destination := range destinations {
-					if selected[destination.WebhookID] {
-						changed = true
-						continue
-					}
-					filtered = append(filtered, destination)
-				}
-				destinations = filtered
 			}
-			a.cfg.Channels[index].Destinations = destinations
+		case "delete":
+			selected := make(map[string]bool, len(ids))
+			for _, channelID := range ids {
+				selected[channelID] = true
+			}
+			remaining := make([]Channel, 0, len(cfg.Channels))
+			for _, channel := range cfg.Channels {
+				if selected[channel.ID] {
+					delete(statuses, channel.ID)
+					response.Removed++
+					changed = true
+					continue
+				}
+				remaining = append(remaining, channel)
+			}
+			cfg.Channels = remaining
+		case "assign", "unassign":
+			selected := make(map[string]bool, len(assignedWebhooks))
+			for _, webhookID := range assignedWebhooks {
+				selected[webhookID] = true
+			}
+			for _, channelID := range ids {
+				index := channelIndexIn(cfg, channelID)
+				if index < 0 {
+					continue
+				}
+				response.Updated++
+				destinations := append([]Destination(nil), cfg.Channels[index].Destinations...)
+				if action == "assign" {
+					existing := make(map[string]bool, len(destinations))
+					for _, destination := range destinations {
+						existing[destination.WebhookID] = true
+					}
+					for _, webhookID := range assignedWebhooks {
+						if existing[webhookID] {
+							continue
+						}
+						existing[webhookID] = true
+						destinations = append(destinations, Destination{WebhookID: webhookID})
+						changed = true
+					}
+				} else {
+					filtered := make([]Destination, 0, len(destinations))
+					for _, destination := range destinations {
+						if selected[destination.WebhookID] {
+							changed = true
+							continue
+						}
+						filtered = append(filtered, destination)
+					}
+					destinations = filtered
+				}
+				cfg.Channels[index].Destinations = destinations
+			}
 		}
-	}
-
-	if !changed {
-		a.mu.Unlock()
-		return response, nil
-	}
-	if err := a.persistLocked(); err != nil {
-		a.cfg.Channels = backupChannels
-		a.statuses = backupStatuses
-		a.mu.Unlock()
+		return changed, nil
+	})
+	if err != nil {
 		return bulkActionResponse{}, err
 	}
-	a.mu.Unlock()
+	if !changed {
+		return response, nil
+	}
 
 	a.addActivity("info", bulkActionMessage(action, response.Updated, response.Removed, len(assignedWebhooks)))
 	if a.enableAutoCheck && (action == "enable" || action == "assign") {

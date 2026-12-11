@@ -112,17 +112,22 @@ func (a *App) ImportConfig(data []byte) error {
 		return errors.New("the backup has no streamers or destinations")
 	}
 
-	a.mu.Lock()
-	statuses := make(map[string]ChannelStatus, len(cfg.Channels))
-	for _, channel := range cfg.Channels {
-		if status, ok := a.statuses[channel.ID]; ok {
-			statuses[channel.ID] = status
+	err := a.mutateState(func(current *Config, statuses map[string]ChannelStatus) (bool, error) {
+		kept := make(map[string]ChannelStatus, len(cfg.Channels))
+		for _, channel := range cfg.Channels {
+			if status, ok := statuses[channel.ID]; ok {
+				kept[channel.ID] = status
+			}
 		}
-	}
-	a.cfg = cfg
-	a.statuses = statuses
-	err := a.persistLocked()
-	a.mu.Unlock()
+		for id := range statuses {
+			delete(statuses, id)
+		}
+		for id, status := range kept {
+			statuses[id] = status
+		}
+		*current = cfg
+		return true, nil
+	})
 	if err != nil {
 		return err
 	}

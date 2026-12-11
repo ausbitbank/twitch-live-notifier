@@ -41,7 +41,7 @@ type UpdateJob struct {
 // conservative: the cached status decides whether self-update is allowed, and
 // every downloaded asset is checksum-verified before it can be applied.
 type UpdateManager struct {
-	app        *App
+	status     func() UpdateStatus
 	httpClient *http.Client
 	exitFunc   func(int)
 
@@ -50,9 +50,9 @@ type UpdateManager struct {
 	job    UpdateJob
 }
 
-func NewUpdateManager(app *App) *UpdateManager {
+func NewUpdateManager(status func() UpdateStatus) *UpdateManager {
 	return &UpdateManager{
-		app:        app,
+		status:     status,
 		httpClient: &http.Client{Timeout: 30 * time.Minute},
 		exitFunc:   os.Exit,
 	}
@@ -85,7 +85,7 @@ func (m *UpdateManager) Start(restart bool) (UpdateJob, error) {
 	}
 	m.mu.Unlock()
 
-	status := m.app.cachedUpdateStatus()
+	status := m.status()
 	if !status.CanSelfUpdate || strings.TrimSpace(status.DownloadURL) == "" {
 		reason := strings.TrimSpace(status.InstallReason)
 		if reason == "" {
@@ -121,7 +121,6 @@ func (m *UpdateManager) Start(restart bool) (UpdateJob, error) {
 	m.active = true
 	m.job = job
 	m.mu.Unlock()
-	m.app.storeInstallJob(job)
 
 	go m.run(job.ID, status, target, restart)
 	return job, nil
@@ -244,9 +243,7 @@ func (m *UpdateManager) setJob(id string, mutate func(*UpdateJob)) {
 		return
 	}
 	mutate(&m.job)
-	job := m.job
 	m.mu.Unlock()
-	m.app.storeInstallJob(job)
 }
 
 func (m *UpdateManager) fail(id, message string) {
@@ -260,9 +257,7 @@ func (m *UpdateManager) fail(id, message string) {
 	m.job.Message = "Update failed"
 	m.job.FinishedAt = time.Now().UTC().Format(time.RFC3339)
 	m.active = false
-	job := m.job
 	m.mu.Unlock()
-	m.app.storeInstallJob(job)
 }
 
 func (m *UpdateManager) finish(id, state, message string) {
@@ -276,9 +271,7 @@ func (m *UpdateManager) finish(id, state, message string) {
 	m.job.Progress = 100
 	m.job.FinishedAt = time.Now().UTC().Format(time.RFC3339)
 	m.active = false
-	job := m.job
 	m.mu.Unlock()
-	m.app.storeInstallJob(job)
 }
 
 func (p *progressWriter) Write(data []byte) (int, error) {

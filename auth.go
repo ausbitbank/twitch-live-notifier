@@ -19,14 +19,14 @@ func (a *App) SetDashboardToken(token string) error {
 	if token != "" && len([]rune(token)) < 4 {
 		return errors.New("use at least four characters for the dashboard token")
 	}
-	a.mu.Lock()
-	if token == "" {
-		a.cfg.Settings.DashboardTokenHash = ""
-	} else {
-		a.cfg.Settings.DashboardTokenHash = hashDashboardToken(token)
-	}
-	err := a.persistLocked()
-	a.mu.Unlock()
+	err := a.mutateConfig(func(cfg *Config) error {
+		if token == "" {
+			cfg.Settings.DashboardTokenHash = ""
+		} else {
+			cfg.Settings.DashboardTokenHash = hashDashboardToken(token)
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}

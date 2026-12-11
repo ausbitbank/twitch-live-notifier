@@ -138,6 +138,46 @@ func (a *App) recordWebhookSuccess(id string) {
 	_ = a.persistLocked()
 }
 
+// deliveryFailure describes how one Discord operation should be recorded.
+type deliveryFailure struct {
+	Kind             string
+	Level            LogLevel
+	RateKind         string
+	RateLevel        LogLevel
+	MessageID        string
+	ClearOnPermanent bool
+	Operation        string
+	RateLabel        string
+}
+
+// recordDiscordFailure applies the shared failure policy for posts, cleanups,
+// and edits: webhook health, rate-limit deferral, activity, and history.
+func (a *App) recordDiscordFailure(channel Channel, webhook Webhook, info StreamInfo, failure deliveryFailure, err error) {
+	a.recordWebhookFailure(webhook.ID, err)
+	delivery := deliveryRecordFor(channel, webhook, info)
+	delivery.Kind = failure.Kind
+	delivery.Level = failure.Level
+	delivery.MessageID = failure.MessageID
+	delivery.Reason = err.Error()
+	if delay := rateLimitDelay(err); delay > 0 {
+		a.markDestinationRateLimited(channel.ID, webhook.ID, delay)
+		a.addActivity("error", fmt.Sprintf("Rate limited %s %s; retrying after %s.", failure.RateLabel, webhook.Label, formatDuration(delay)))
+		if failure.RateKind != "" {
+			delivery.Kind = failure.RateKind
+		}
+		if failure.RateLevel != "" {
+			delivery.Level = failure.RateLevel
+		}
+		delivery.Reason = fmt.Sprintf("rate limited; retrying after %s", formatDuration(delay))
+	} else {
+		if failure.ClearOnPermanent && cleanupClearOnError(err) {
+			a.clearLiveMessage(channel.ID, webhook.ID)
+		}
+		a.addActivity("error", fmt.Sprintf("Could not %s %s: %v", failure.Operation, webhook.Label, err))
+	}
+	a.recordDelivery(delivery)
+}
+
 func (a *App) recordWebhookFailure(id string, err error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	a.mu.Lock()

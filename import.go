@@ -91,87 +91,6 @@ type bulkAddResponse struct {
 	Failed   []bulkAddIssue `json:"failed,omitempty"`
 }
 
-func (a *App) channelLogins() map[string]bool {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	logins := make(map[string]bool, len(a.cfg.Channels))
-	for _, channel := range a.cfg.Channels {
-		logins[strings.ToLower(channel.Login)] = true
-	}
-	return logins
-}
-
-// twitchImportViewLocked builds a client-safe view. Callers must hold
-// a.twitchMu. It reads channels under a.mu; no code path locks these in the
-// opposite order.
-func (a *App) twitchImportViewLocked(session *twitchImportSession) twitchImportView {
-	existing := a.channelLogins()
-	view := twitchImportView{
-		ID:              session.ID,
-		Status:          session.Status,
-		UserCode:        session.UserCode,
-		VerificationURI: session.VerificationURI,
-		Interval:        int(session.Interval / time.Second),
-		Account:         session.Account,
-		Total:           session.Total,
-		Message:         session.Message,
-	}
-	if session.Status == twitchImportAuthorizing {
-		view.Status = twitchImportPending
-		view.Message = "Loading your follows…"
-	}
-	if view.Interval < 1 {
-		view.Interval = 5
-	}
-	if !session.ExpiresAt.IsZero() {
-		remaining := int(time.Until(session.ExpiresAt).Seconds())
-		if remaining < 0 {
-			remaining = 0
-		}
-		view.ExpiresIn = remaining
-	}
-	if session.Status == twitchImportReady {
-		view.Follows = make([]twitchFollowView, 0, len(session.Follows))
-		for _, follow := range session.Follows {
-			view.Follows = append(view.Follows, twitchFollowView{
-				Login:       follow.Login,
-				DisplayName: follow.DisplayName,
-				AvatarURL:   follow.AvatarURL,
-				FollowedAt:  follow.FollowedAt,
-				Added:       existing[strings.ToLower(follow.Login)],
-			})
-		}
-	}
-	return view
-}
-
-func (a *App) cleanupTwitchImportsLocked() {
-	now := time.Now()
-	for id, session := range a.twitchImports {
-		if now.Sub(session.CreatedAt) > twitchImportSessionTTL {
-			delete(a.twitchImports, id)
-			continue
-		}
-		if !session.ExpiresAt.IsZero() && now.After(session.ExpiresAt.Add(5*time.Minute)) {
-			delete(a.twitchImports, id)
-		}
-	}
-	if len(a.twitchImports) < twitchImportMaxSessions {
-		return
-	}
-	oldestID := ""
-	var oldest time.Time
-	for id, session := range a.twitchImports {
-		if oldestID == "" || session.CreatedAt.Before(oldest) {
-			oldestID = id
-			oldest = session.CreatedAt
-		}
-	}
-	if oldestID != "" {
-		delete(a.twitchImports, oldestID)
-	}
-}
-
 // StartTwitchImport begins the device-code sign-in. Tokens are held in memory
 // only and are discarded once the follows list has been fetched.
 func (a *App) StartTwitchImport(ctx context.Context) (twitchImportView, error) {
@@ -202,14 +121,6 @@ func (a *App) StartTwitchImport(ctx context.Context) (twitchImportView, error) {
 	a.cleanupTwitchImportsLocked()
 	a.twitchImports[session.ID] = session
 	return a.twitchImportViewLocked(session), nil
-}
-
-// twitchImportSnapshotLocked returns the current view and releases twitchMu.
-// The caller must hold twitchMu.
-func (a *App) twitchImportSnapshotLocked(session *twitchImportSession) twitchImportView {
-	view := a.twitchImportViewLocked(session)
-	a.twitchMu.Unlock()
-	return view
 }
 
 // PollTwitchImport checks the device-code grant and, once authorized, loads the
@@ -404,42 +315,31 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (bulkAddResponse, 
 		return result, errors.New("none of the selected streamers are in your Twitch follows")
 	}
 
-	a.mu.Lock()
-	originalLen := len(a.cfg.Channels)
-	addedIDs := make([]string, 0, len(selected))
 	added := 0
-	for _, record := range selected {
-		if a.channelByLoginLocked(record.Login) != nil {
-			result.Skipped = append(result.Skipped, bulkAddIssue{Login: record.Login, Reason: "already added"})
-			continue
+	err := a.mutateState(func(cfg *Config, _ map[string]ChannelStatus) (bool, error) {
+		for _, record := range selected {
+			if channelByLoginIn(cfg, record.Login) != nil {
+				result.Skipped = append(result.Skipped, bulkAddIssue{Login: record.Login, Reason: "already added"})
+				continue
+			}
+			channel := Channel{
+				ID:          newID(),
+				Login:       record.Login,
+				DisplayName: record.DisplayName,
+				AvatarURL:   record.AvatarURL,
+				Enabled:     true,
+			}
+			if len(cfg.Webhooks) == 1 {
+				channel.Destinations = []Destination{{WebhookID: cfg.Webhooks[0].ID}}
+			}
+			cfg.Channels = append(cfg.Channels, channel)
+			added++
 		}
-		channel := Channel{
-			ID:          newID(),
-			Login:       record.Login,
-			DisplayName: record.DisplayName,
-			AvatarURL:   record.AvatarURL,
-			Enabled:     true,
-		}
-		if len(a.cfg.Webhooks) == 1 {
-			channel.Destinations = []Destination{{WebhookID: a.cfg.Webhooks[0].ID}}
-		}
-		a.cfg.Channels = append(a.cfg.Channels, channel)
-		addedIDs = append(addedIDs, channel.ID)
-		added++
+		return added > 0, nil
+	})
+	if err != nil {
+		return bulkAddResponse{}, err
 	}
-	var persistErr error
-	if added > 0 {
-		persistErr = a.persistLocked()
-	}
-	if persistErr != nil {
-		a.cfg.Channels = a.cfg.Channels[:originalLen]
-		for _, channelID := range addedIDs {
-			delete(a.statuses, channelID)
-		}
-		a.mu.Unlock()
-		return bulkAddResponse{}, persistErr
-	}
-	a.mu.Unlock()
 
 	result.Added = added
 	if added > 0 {
@@ -567,66 +467,55 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 	if len(pending) > 0 {
 		fetched := fetchTwitchChannelsBatchContext(ctx, pending)
 
-		a.mu.Lock()
-		originalLen := len(a.cfg.Channels)
-		addedIDs := make([]string, 0, len(pending))
 		added := 0
 		assigned := 0
-		for _, login := range pending {
-			outcome := fetched.Lookup(login)
-			if outcome.Err != nil {
-				reason := outcome.Err.Error()
-				if errors.Is(outcome.Err, context.Canceled) || errors.Is(outcome.Err, context.DeadlineExceeded) {
-					reason = "the import was cancelled"
+		err := a.mutateState(func(cfg *Config, statuses map[string]ChannelStatus) (bool, error) {
+			for _, login := range pending {
+				outcome := fetched.Lookup(login)
+				if outcome.Err != nil {
+					reason := outcome.Err.Error()
+					if errors.Is(outcome.Err, context.Canceled) || errors.Is(outcome.Err, context.DeadlineExceeded) {
+						reason = "the import was cancelled"
+					}
+					result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: reason})
+					continue
 				}
-				result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: reason})
-				continue
-			}
-			if outcome.User == nil {
-				result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: errTwitchChannelNotFound.Error()})
-				continue
-			}
-			if a.channelByLoginLocked(login) != nil {
-				result.Skipped = append(result.Skipped, bulkAddIssue{Login: login, Reason: "already added"})
-				continue
-			}
-			channel := Channel{
-				ID:          newID(),
-				Login:       login,
-				DisplayName: displayNameFor(outcome.User, login),
-				AvatarURL:   outcome.User.ProfileImageURL,
-				BannerURL:   outcome.User.BannerImageURL,
-				Enabled:     true,
-			}
-			if len(assignedWebhooks) > 0 {
-				channel.Destinations = make([]Destination, 0, len(assignedWebhooks))
-				for _, webhookID := range assignedWebhooks {
-					channel.Destinations = append(channel.Destinations, Destination{WebhookID: webhookID})
+				if outcome.User == nil {
+					result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: errTwitchChannelNotFound.Error()})
+					continue
 				}
-			} else if autoAssign {
-				channel.Destinations = []Destination{{WebhookID: a.cfg.Webhooks[0].ID}}
+				if channelByLoginIn(cfg, login) != nil {
+					result.Skipped = append(result.Skipped, bulkAddIssue{Login: login, Reason: "already added"})
+					continue
+				}
+				channel := Channel{
+					ID:          newID(),
+					Login:       login,
+					DisplayName: displayNameFor(outcome.User, login),
+					AvatarURL:   outcome.User.ProfileImageURL,
+					BannerURL:   outcome.User.BannerImageURL,
+					Enabled:     true,
+				}
+				if len(assignedWebhooks) > 0 {
+					channel.Destinations = make([]Destination, 0, len(assignedWebhooks))
+					for _, webhookID := range assignedWebhooks {
+						channel.Destinations = append(channel.Destinations, Destination{WebhookID: webhookID})
+					}
+				} else if autoAssign {
+					channel.Destinations = []Destination{{WebhookID: cfg.Webhooks[0].ID}}
+				}
+				if len(channel.Destinations) > 0 {
+					assigned++
+				}
+				cfg.Channels = append(cfg.Channels, channel)
+				statuses[channel.ID] = statusFromUser(outcome.User, time.Now())
+				added++
 			}
-			if len(channel.Destinations) > 0 {
-				assigned++
-			}
-			a.cfg.Channels = append(a.cfg.Channels, channel)
-			a.statuses[channel.ID] = statusFromUser(outcome.User, time.Now())
-			addedIDs = append(addedIDs, channel.ID)
-			added++
+			return added > 0, nil
+		})
+		if err != nil {
+			return bulkAddResponse{}, err
 		}
-		var persistErr error
-		if added > 0 {
-			persistErr = a.persistLocked()
-		}
-		if persistErr != nil {
-			a.cfg.Channels = a.cfg.Channels[:originalLen]
-			for _, channelID := range addedIDs {
-				delete(a.statuses, channelID)
-			}
-			a.mu.Unlock()
-			return bulkAddResponse{}, persistErr
-		}
-		a.mu.Unlock()
 
 		result.Added = added
 		result.Assigned = assigned

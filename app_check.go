@@ -119,21 +119,14 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 
 		result, postErr := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, buildPayloadForDestination(*webhook, &destination, info, now, false), discordWebhookOptions{ThreadID: webhook.ThreadID})
 		if postErr != nil {
-			a.recordWebhookFailure(webhook.ID, postErr)
-			record := deliveryRecordFor(channel, *webhook, info)
-			if delay := rateLimitDelay(postErr); delay > 0 {
-				a.markDestinationRateLimited(channel.ID, webhook.ID, delay)
-				a.addActivity("error", fmt.Sprintf("Rate limited by %s; retrying after %s.", webhook.Label, formatDuration(delay)))
-				record.Kind = deliveryKindSkipped
-				record.Level = deliveryLevelInfo
-				record.Reason = fmt.Sprintf("rate limited; retrying after %s", formatDuration(delay))
-			} else {
-				a.addActivity("error", fmt.Sprintf("Could not post to %s: %v", webhook.Label, postErr))
-				record.Kind = deliveryKindError
-				record.Level = deliveryLevelError
-				record.Reason = postErr.Error()
-			}
-			a.recordDelivery(record)
+			a.recordDiscordFailure(channel, *webhook, info, deliveryFailure{
+				Kind:      deliveryKindError,
+				Level:     deliveryLevelError,
+				RateKind:  deliveryKindSkipped,
+				RateLevel: deliveryLevelInfo,
+				Operation: "post to",
+				RateLabel: "by",
+			}, postErr)
 			postErrors = append(postErrors, destinationError{Label: webhook.Label, Err: postErr})
 			continue
 		}
@@ -228,20 +221,13 @@ func (a *App) cleanupLiveMessages(ctx context.Context, channel Channel, webhooks
 		}
 		clear, err := a.applyCleanup(ctx, *webhook, destination, fallback, now)
 		if err != nil {
-			a.recordWebhookFailure(webhook.ID, err)
-			delivery := deliveryRecordFor(channel, *webhook, cleanupInfo(record, fallback))
-			delivery.Kind = deliveryKindCleaned
-			delivery.Level = deliveryLevelError
-			delivery.MessageID = record.MessageID
-			delivery.Reason = err.Error()
-			if delay := rateLimitDelay(err); delay > 0 {
-				a.markDestinationRateLimited(channel.ID, webhook.ID, delay)
-				a.addActivity("error", fmt.Sprintf("Rate limited while cleaning up the live message in %s; retrying after %s.", webhook.Label, formatDuration(delay)))
-				delivery.Reason = fmt.Sprintf("rate limited; retrying after %s", formatDuration(delay))
-			} else {
-				a.addActivity("error", fmt.Sprintf("Could not %s the live message in %s: %v", cleanupVerb(mode), webhook.Label, err))
-			}
-			a.recordDelivery(delivery)
+			a.recordDiscordFailure(channel, *webhook, cleanupInfo(record, fallback), deliveryFailure{
+				Kind:      deliveryKindCleaned,
+				Level:     deliveryLevelError,
+				MessageID: record.MessageID,
+				Operation: cleanupVerb(mode) + " the live message in",
+				RateLabel: "while cleaning up the live message in",
+			}, err)
 		} else if mode != cleanupOff {
 			a.clearDestinationRateLimit(channel.ID, webhook.ID)
 			message := "Cleaned up the live message in " + webhook.Label + "."
@@ -394,23 +380,14 @@ func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, desti
 	payload.AvatarURL = ""
 	result, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID)
 	if err != nil {
-		a.recordWebhookFailure(webhook.ID, err)
-		delivery := deliveryRecordFor(channel, webhook, info)
-		delivery.Kind = deliveryKindEdited
-		delivery.Level = deliveryLevelError
-		delivery.MessageID = record.MessageID
-		delivery.Reason = err.Error()
-		if delay := rateLimitDelay(err); delay > 0 {
-			a.markDestinationRateLimited(channelID, webhook.ID, delay)
-			a.addActivity("error", fmt.Sprintf("Rate limited updating the live message in %s; retrying after %s.", webhook.Label, formatDuration(delay)))
-			delivery.Reason = fmt.Sprintf("rate limited; retrying after %s", formatDuration(delay))
-		} else {
-			if cleanupClearOnError(err) {
-				a.clearLiveMessage(channelID, webhook.ID)
-			}
-			a.addActivity("error", fmt.Sprintf("Could not update the live message in %s: %v", webhook.Label, err))
-		}
-		a.recordDelivery(delivery)
+		a.recordDiscordFailure(channel, webhook, info, deliveryFailure{
+			Kind:             deliveryKindEdited,
+			Level:            deliveryLevelError,
+			MessageID:        record.MessageID,
+			ClearOnPermanent: true,
+			Operation:        "update the live message in",
+			RateLabel:        "updating the live message in",
+		}, err)
 		return
 	}
 	a.clearDestinationRateLimit(channelID, webhook.ID)
