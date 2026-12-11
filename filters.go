@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
 const (
@@ -180,7 +181,7 @@ func evaluateFilters(channel Channel, info StreamInfo, now time.Time, loc *time.
 	filters := channel.Filters
 
 	if filters.MinViewers > 0 && info.Viewers < filters.MinViewers {
-		return false, fmt.Sprintf("needs at least %s viewers (currently %s)", formatCount(filters.MinViewers), formatCount(info.Viewers))
+		return false, fmt.Sprintf("needs at least %s viewers (currently %s)", formatutil.Count(filters.MinViewers), formatutil.Count(info.Viewers))
 	}
 	if filters.DelayMinutes > 0 && !info.StartedAt.IsZero() {
 		delay := time.Duration(filters.DelayMinutes) * time.Minute

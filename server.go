@@ -106,6 +106,32 @@ func (s *dashboardServer) Shutdown(ctx context.Context) {
 	}
 }
 
+// bootDashboard performs the shared constructor/start/listener sequence for
+// the dashboard server and the Windows tray app.
+func bootDashboard(configPath, listen string) (*App, *dashboardServer, chan struct{}, context.CancelFunc, error) {
+	app, err := NewApp(configPath)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := app.EnsureConfig(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	app.Start(ctx)
+	quit := make(chan struct{}, 1)
+	dashboard, err := startDashboard(app, func() {
+		select {
+		case quit <- struct{}{}:
+		default:
+		}
+	}, listen)
+	if err != nil {
+		cancel()
+		return nil, nil, nil, nil, err
+	}
+	return app, dashboard, quit, cancel, nil
+}
+
 // runDashboardServer owns both dashboard launch modes: a headless --serve
 // process and a desktop launch that also opens the browser.
 func runDashboardServer(configPath, listen string, openDashboard bool) int {
@@ -125,27 +151,11 @@ func runDashboardServer(configPath, listen string, openDashboard bool) int {
 		return 0
 	}
 
-	app, err := NewApp(configPath)
+	app, dashboard, quit, cancel, err := bootDashboard(configPath, listen)
 	if err != nil {
 		return cliError(err)
 	}
-	if err := app.EnsureConfig(); err != nil {
-		return cliError(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	app.Start(ctx)
-
-	quit := make(chan struct{}, 1)
-	dashboard, err := startDashboard(app, func() {
-		select {
-		case quit <- struct{}{}:
-		default:
-		}
-	}, listen)
-	if err != nil {
-		return cliError(err)
-	}
 	portFile := serverPortPath(configPath)
 	_ = writePortFile(portFile, dashboard.port)
 	fmt.Printf("%s v%s\n", appName, Version)

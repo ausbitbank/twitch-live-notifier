@@ -59,6 +59,7 @@ func newDiscordCapture(t *testing.T) (*httptest.Server, *capturedDiscord) {
 
 func newTestApp(t *testing.T) *App {
 	t.Helper()
+	resetDashboardAuthFailures()
 	path := filepath.Join(t.TempDir(), "config.json")
 	app, err := NewApp(path)
 	if err != nil {

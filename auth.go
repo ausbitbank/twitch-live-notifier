@@ -101,6 +101,12 @@ func recordAuthFailure(client string, now time.Time) {
 	dashboardAuthFailures.byClient[client] = state
 }
 
+func resetDashboardAuthFailures() {
+	dashboardAuthFailures.Lock()
+	dashboardAuthFailures.byClient = map[string]authFailureState{}
+	dashboardAuthFailures.Unlock()
+}
+
 func clearAuthFailures(client string) {
 	dashboardAuthFailures.Lock()
 	delete(dashboardAuthFailures.byClient, client)

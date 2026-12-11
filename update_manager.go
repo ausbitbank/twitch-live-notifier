@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
 const (
@@ -212,7 +213,7 @@ func (m *UpdateManager) run(id string, status UpdateStatus, target installTarget
 	if result.NeedsExit && restart {
 		m.setJob(id, func(job *UpdateJob) {
 			job.Status = updateJobRestarting
-			job.Message = firstNonEmpty(result.Message, "Restarting the app")
+			job.Message = formatutil.FirstNonEmpty(result.Message, "Restarting the app")
 		})
 		if !result.HandlesRelaunch {
 			restartPath := target.Executable
@@ -225,7 +226,7 @@ func (m *UpdateManager) run(id string, status UpdateStatus, target installTarget
 			}
 		}
 		time.Sleep(250 * time.Millisecond)
-		m.finish(id, updateJobDone, firstNonEmpty(result.Message, "Restarting the app"))
+		m.finish(id, updateJobDone, formatutil.FirstNonEmpty(result.Message, "Restarting the app"))
 		m.exitFunc(0)
 		return
 	}

@@ -1,0 +1,72 @@
+package main
+
+import (
+	"time"
+)
+
+func (a *App) UpdateSettings(settings Settings) error {
+	settings.PollSeconds = normalizePollSeconds(settings.PollSeconds)
+	settings.Theme = normalizeTheme(settings.Theme)
+
+	a.mu.RLock()
+	old := a.cfg.Settings
+	a.mu.RUnlock()
+	if settings.StartAtLogin != old.StartAtLogin {
+		if err := setAutoStart(settings.StartAtLogin); err != nil {
+			return err
+		}
+	}
+
+	a.mu.Lock()
+	settings.DashboardTokenHash = a.cfg.Settings.DashboardTokenHash
+	a.cfg.Settings = settings
+	err := a.persistLocked()
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	a.wakeMonitor()
+	return nil
+}
+
+func (a *App) TogglePause() (bool, error) {
+	a.mu.Lock()
+	paused := !a.cfg.Settings.Paused
+	a.cfg.Settings.Paused = paused
+	err := a.persistLocked()
+	a.mu.Unlock()
+	if err != nil {
+		return paused, err
+	}
+	a.wakeMonitor()
+	if paused {
+		a.addActivity(deliveryLevelInfo, "Monitoring paused.")
+	} else {
+		a.addActivity(deliveryLevelInfo, "Monitoring resumed.")
+		if a.enableAutoCheck {
+			_ = a.StartCheck()
+		}
+	}
+	return paused, nil
+}
+
+func (a *App) IsPaused() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.cfg.Settings.Paused
+}
+
+func (a *App) pollInterval() time.Duration {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return time.Duration(normalizePollSeconds(a.cfg.Settings.PollSeconds)) * time.Second
+}
+
+func (a *App) wakeMonitor() {
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
+const maxActivityEntries = 100

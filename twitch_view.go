@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
 func streamInfoFromTwitch(user *twitchUser, preferLive bool) StreamInfo {
@@ -28,7 +29,7 @@ func streamInfoFromTwitch(user *twitchUser, preferLive bool) StreamInfo {
 		info.StreamID = stream.ID
 		info.Title = streamTitle(stream)
 		info.Game = strings.TrimSpace(stream.Game.Name)
-		info.Thumbnail = firstNonEmpty(stream.PreviewImageURL, user.BannerImageURL, user.ProfileImageURL)
+		info.Thumbnail = formatutil.FirstNonEmpty(stream.PreviewImageURL, user.BannerImageURL, user.ProfileImageURL)
 		info.Viewers = stream.ViewersCount
 		if started, err := time.Parse(time.RFC3339, stream.CreatedAt); err == nil {
 			info.StartedAt = started
@@ -42,7 +43,7 @@ func streamInfoFromTwitch(user *twitchUser, preferLive bool) StreamInfo {
 			info.Title = "Untitled stream"
 		}
 		info.Game = strings.TrimSpace(broadcast.Game.Name)
-		info.Thumbnail = firstNonEmpty(user.BannerImageURL, broadcast.Game.BoxArtURL, user.ProfileImageURL)
+		info.Thumbnail = formatutil.FirstNonEmpty(user.BannerImageURL, broadcast.Game.BoxArtURL, user.ProfileImageURL)
 		if started, err := time.Parse(time.RFC3339, broadcast.StartedAt); err == nil {
 			info.StartedAt = started
 		}
@@ -108,7 +109,7 @@ func streamTitle(stream *twitchStream) string {
 func channelURLFor(user *twitchUser, fallbackLogin string) string {
 	login := strings.TrimSpace(fallbackLogin)
 	if user != nil {
-		login = firstNonEmpty(strings.ToLower(strings.TrimSpace(user.Login)), strings.ToLower(strings.TrimSpace(user.DisplayName)), login)
+		login = formatutil.FirstNonEmpty(strings.ToLower(strings.TrimSpace(user.Login)), strings.ToLower(strings.TrimSpace(user.DisplayName)), login)
 	}
 	if login == "" {
 		return "https://www.twitch.tv/"

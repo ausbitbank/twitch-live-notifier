@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
 // deliveryRecordFor builds the shared, non-secret identity fields for a
@@ -266,7 +267,7 @@ func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Des
 		return true, nil
 	}
 	cleanup := normalizeCleanupSettings(webhook.Cleanup)
-	targetURL := firstNonEmpty(record.WebhookURL, webhook.URL)
+	targetURL := formatutil.FirstNonEmpty(record.WebhookURL, webhook.URL)
 	if targetURL == "" {
 		return true, errors.New("the original webhook URL is no longer available")
 	}
@@ -357,7 +358,7 @@ func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, desti
 	if last := parseTime(record.LastEditedAt); !last.IsZero() && now.Sub(last) < interval {
 		return
 	}
-	targetURL := firstNonEmpty(record.WebhookURL, webhook.URL)
+	targetURL := formatutil.FirstNonEmpty(record.WebhookURL, webhook.URL)
 	if targetURL == "" {
 		return
 	}
@@ -383,38 +384,30 @@ func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, desti
 }
 
 func (a *App) markPosted(channelID, webhookID string, info StreamInfo, messageID, messageURL, threadID string, now time.Time) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if index := a.channelIndexLocked(channelID); index >= 0 {
-		for i := range a.cfg.Channels[index].Destinations {
-			destination := &a.cfg.Channels[index].Destinations[i]
-			if destination.WebhookID == webhookID {
-				timestamp := now.UTC().Format(time.RFC3339)
-				destination.LastStreamID = info.StreamID
-				destination.LastPostedAt = timestamp
-				destination.RetryUntil = ""
-				if messageID != "" {
-					destination.LiveMessage = &LiveMessage{
-						MessageID:    messageID,
-						WebhookURL:   messageURL,
-						ThreadID:     threadID,
-						StreamID:     info.StreamID,
-						Title:        info.Title,
-						Game:         info.Game,
-						VODURL:       info.VODURL,
-						StartedAt:    formatOptionalTime(info.StartedAt),
-						PostedAt:     timestamp,
-						LastEditedAt: timestamp,
-					}
-				}
-				break
+	a.mutateChannelDestination(channelID, webhookID, func(channel *Channel, destination *Destination) bool {
+		timestamp := now.UTC().Format(time.RFC3339)
+		destination.LastStreamID = info.StreamID
+		destination.LastPostedAt = timestamp
+		destination.RetryUntil = ""
+		if messageID != "" {
+			destination.LiveMessage = &LiveMessage{
+				MessageID:    messageID,
+				WebhookURL:   messageURL,
+				ThreadID:     threadID,
+				StreamID:     info.StreamID,
+				Title:        info.Title,
+				Game:         info.Game,
+				VODURL:       info.VODURL,
+				StartedAt:    formatOptionalTime(info.StartedAt),
+				PostedAt:     timestamp,
+				LastEditedAt: timestamp,
 			}
 		}
-		a.cfg.Channels[index].LastAlertAt = now.UTC().Format(time.RFC3339)
-		a.cfg.Channels[index].LastAlertDate = now.Local().Format("2006-01-02")
-		a.cfg.Channels[index].LastAlertStreamID = info.StreamID
-	}
-	_ = a.persistLocked()
+		channel.LastAlertAt = timestamp
+		channel.LastAlertDate = now.Local().Format("2006-01-02")
+		channel.LastAlertStreamID = info.StreamID
+		return true
+	})
 }
 
 func formatOptionalTime(value time.Time) string {
@@ -425,28 +418,15 @@ func formatOptionalTime(value time.Time) string {
 }
 
 func (a *App) markLiveSnapshot(channelID, webhookID string, info StreamInfo) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	index := a.channelIndexLocked(channelID)
-	if index < 0 {
-		return
-	}
-	for i := range a.cfg.Channels[index].Destinations {
-		destination := &a.cfg.Channels[index].Destinations[i]
-		if destination.WebhookID != webhookID || destination.LiveMessage == nil {
-			continue
-		}
+	a.mutateChannelDestination(channelID, webhookID, func(_ *Channel, destination *Destination) bool {
 		record := destination.LiveMessage
-		if record.StreamID != info.StreamID {
-			return
+		if record == nil || record.StreamID != info.StreamID {
+			return false
 		}
-		changed := setStringIfNotEmpty(&record.Title, info.Title)
-		changed = setStringIfNotEmpty(&record.Game, info.Game) || changed
-		changed = setStringIfNotEmpty(&record.VODURL, info.VODURL) || changed
-		changed = setStringIfNotEmpty(&record.StartedAt, formatOptionalTime(info.StartedAt)) || changed
-		if changed {
-			_ = a.persistLocked()
-		}
-		return
-	}
+		changed := formatutil.SetStringIfNotEmpty(&record.Title, info.Title)
+		changed = formatutil.SetStringIfNotEmpty(&record.Game, info.Game) || changed
+		changed = formatutil.SetStringIfNotEmpty(&record.VODURL, info.VODURL) || changed
+		changed = formatutil.SetStringIfNotEmpty(&record.StartedAt, formatOptionalTime(info.StartedAt)) || changed
+		return changed
+	})
 }

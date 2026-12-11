@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 	"unicode/utf8"
 )
 
@@ -64,7 +65,7 @@ func buildPayloadWithTemplate(webhook Webhook, rawTemplate Template, info Stream
 	if template.ShowViewers {
 		value := "—"
 		if info.Live {
-			value = formatCount(info.Viewers)
+			value = formatutil.Count(info.Viewers)
 		}
 		fields["viewers"] = discordField{Name: "Viewers", Value: value, Inline: true}
 	}

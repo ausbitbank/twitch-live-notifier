@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/retry"
 )
 
 const (
@@ -283,14 +284,14 @@ func discordRequest(limiter *discordRateLimiter, ctx context.Context, method, ra
 		if delay <= 0 {
 			// Spread fallback retries when Discord does not tell us how long to
 			// wait. Server-provided delays are respected exactly.
-			delay = backoffDelay(0, discordDefaultRetryIn, 2*discordDefaultRetryIn)
+			delay = retry.Backoff(0, discordDefaultRetryIn, 2*discordDefaultRetryIn)
 		}
 		if delay > discordInlineRetryMax {
 			// Do not hold the streamer check open for a long window. The caller
 			// persists RetryUntil and retries on a later check.
 			return nil, httpErr
 		}
-		if sleepErr := retrySleep(ctx, delay); sleepErr != nil {
+		if sleepErr := retry.Sleep(ctx, delay); sleepErr != nil {
 			return nil, sleepErr
 		}
 	}
@@ -305,7 +306,7 @@ func discordRetryAfter(resp *http.Response, body []byte) time.Duration {
 		return time.Duration(payload.RetryAfter * float64(time.Second))
 	}
 	if resp != nil {
-		return retryAfterFromHeaders(resp.Header.Get("Retry-After"))
+		return retry.AfterFromHeaders(resp.Header.Get("Retry-After"))
 	}
 	return 0
 }

@@ -1,4 +1,4 @@
-package main
+package secret
 
 import (
 	"crypto/aes"
@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	secretStoreVersion = 1
-	secretStoreFile    = "secrets.json"
-	secretKeyFile      = "secret.key"
-	secretKeySize      = 32
+	storeVersion  = 1
+	FileName      = "secrets.json"
+	secretKeyFile = "secret.key"
+	secretKeySize = 32
 )
 
 // secretProtector is the platform-specific at-rest encryption mechanism. On
@@ -29,19 +29,19 @@ type secretProtector interface {
 	Description() string
 }
 
-type secretFile struct {
+type fileData struct {
 	Version int               `json:"version"`
 	Entries map[string]string `json:"entries"`
 }
 
-type secretStore struct {
+type Store struct {
 	dir       string
 	path      string
 	entries   map[string]string
 	protector secretProtector
 }
 
-func openSecretStore(dir string) (*secretStore, error) {
+func Open(dir string) (*Store, error) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil, errors.New("secrets directory is empty")
@@ -50,9 +50,9 @@ func openSecretStore(dir string) (*secretStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &secretStore{
+	store := &Store{
 		dir:       dir,
-		path:      filepath.Join(dir, secretStoreFile),
+		path:      filepath.Join(dir, FileName),
 		entries:   map[string]string{},
 		protector: protector,
 	}
@@ -63,11 +63,11 @@ func openSecretStore(dir string) (*secretStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not read the secrets file: %w", err)
 	}
-	var file secretFile
+	var file fileData
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("the secrets file is not valid JSON: %w", err)
 	}
-	if file.Version > secretStoreVersion {
+	if file.Version > storeVersion {
 		return nil, fmt.Errorf("the secrets file was made by a newer version (schema %d)", file.Version)
 	}
 	if file.Entries != nil {
@@ -76,7 +76,7 @@ func openSecretStore(dir string) (*secretStore, error) {
 	return store, nil
 }
 
-func (s *secretStore) Set(id, plaintext string) error {
+func (s *Store) Set(id, plaintext string) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return errors.New("secret ID is empty")
@@ -89,7 +89,7 @@ func (s *secretStore) Set(id, plaintext string) error {
 	return nil
 }
 
-func (s *secretStore) Get(id string) (string, error) {
+func (s *Store) Get(id string) (string, error) {
 	value, ok := s.entries[strings.TrimSpace(id)]
 	if !ok {
 		return "", errors.New("secret was not found")
@@ -105,15 +105,24 @@ func (s *secretStore) Get(id string) (string, error) {
 	return string(plaintext), nil
 }
 
-func (s *secretStore) Delete(id string) {
+func (s *Store) Delete(id string) {
 	delete(s.entries, strings.TrimSpace(id))
 }
 
-func (s *secretStore) Save() error {
+// IDs returns the stored secret identifiers.
+func (s *Store) IDs() []string {
+	ids := make([]string, 0, len(s.entries))
+	for id := range s.entries {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (s *Store) Save() error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return fmt.Errorf("could not create the settings folder: %w", err)
 	}
-	data, err := json.MarshalIndent(secretFile{Version: secretStoreVersion, Entries: s.entries}, "", "  ")
+	data, err := json.MarshalIndent(fileData{Version: storeVersion, Entries: s.entries}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("could not encode secrets: %w", err)
 	}
@@ -129,7 +138,7 @@ func (s *secretStore) Save() error {
 	return nil
 }
 
-func (s *secretStore) Description() string {
+func (s *Store) Description() string {
 	return s.protector.Description()
 }
 

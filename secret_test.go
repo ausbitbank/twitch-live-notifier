@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	secretstore "twitch-live-notifier/internal/secret"
 )
 
 func TestMain(m *testing.M) {
@@ -19,7 +20,7 @@ func TestMain(m *testing.M) {
 
 func TestSecretStoreRoundTripAndCiphertext(t *testing.T) {
 	dir := t.TempDir()
-	store, err := openSecretStore(dir)
+	store, err := secretstore.Open(dir)
 	if err != nil {
 		t.Fatalf("openSecretStore returned error: %v", err)
 	}
@@ -31,7 +32,7 @@ func TestSecretStoreRoundTripAndCiphertext(t *testing.T) {
 		t.Fatalf("Save returned error: %v", err)
 	}
 
-	raw, err := os.ReadFile(filepath.Join(dir, secretStoreFile))
+	raw, err := os.ReadFile(filepath.Join(dir, secretstore.FileName))
 	if err != nil {
 		t.Fatalf("read secrets file: %v", err)
 	}
@@ -39,7 +40,7 @@ func TestSecretStoreRoundTripAndCiphertext(t *testing.T) {
 		t.Fatal("secrets file contains the plaintext webhook token")
 	}
 
-	reopened, err := openSecretStore(dir)
+	reopened, err := secretstore.Open(dir)
 	if err != nil {
 		t.Fatalf("reopen secret store: %v", err)
 	}
@@ -88,7 +89,7 @@ func TestConfigEncryptsWebhookURLAtRest(t *testing.T) {
 	if strings.Contains(string(rawConfig), secret) {
 		t.Fatal("config file contains the plaintext webhook token")
 	}
-	rawSecrets, err := os.ReadFile(filepath.Join(dir, secretStoreFile))
+	rawSecrets, err := os.ReadFile(filepath.Join(dir, secretstore.FileName))
 	if err != nil {
 		t.Fatal(err)
 	}

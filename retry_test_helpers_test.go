@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"twitch-live-notifier/internal/retry"
 )
 
 type retryRecorder struct {
@@ -28,8 +30,8 @@ func (r *retryRecorder) snapshot() []time.Duration {
 func stubRetrySleep(t *testing.T) *retryRecorder {
 	t.Helper()
 	recorder := &retryRecorder{}
-	old := retrySleep
-	retrySleep = recorder.sleep
-	t.Cleanup(func() { retrySleep = old })
+	old := retry.Sleep
+	retry.Sleep = recorder.sleep
+	t.Cleanup(func() { retry.Sleep = old })
 	return recorder
 }

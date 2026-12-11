@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
-// mutateDestination finds one destination under the write lock, applies fn,
-// and persists once. It reports whether the destination existed.
-func (a *App) mutateDestination(channelID, webhookID string, fn func(*Destination)) bool {
+// mutateChannelDestination finds one destination under the write lock, applies
+// fn to the owning channel and destination, and persists once when fn reports
+// a change. It reports whether the destination existed and changed.
+func (a *App) mutateChannelDestination(channelID, webhookID string, fn func(*Channel, *Destination) bool) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	index := a.channelIndexLocked(channelID)
@@ -22,11 +24,21 @@ func (a *App) mutateDestination(channelID, webhookID string, fn func(*Destinatio
 		if destination.WebhookID != webhookID {
 			continue
 		}
-		fn(destination)
+		if !fn(&a.cfg.Channels[index], destination) {
+			return false
+		}
 		_ = a.persistLocked()
 		return true
 	}
 	return false
+}
+
+// mutateDestination is the destination-only form of mutateChannelDestination.
+func (a *App) mutateDestination(channelID, webhookID string, fn func(*Destination)) bool {
+	return a.mutateChannelDestination(channelID, webhookID, func(_ *Channel, destination *Destination) bool {
+		fn(destination)
+		return true
+	})
 }
 
 func (a *App) markDestinationEdited(channelID, webhookID string, now time.Time) {
@@ -173,14 +185,14 @@ func (a *App) recordDiscordFailure(channel Channel, webhook Webhook, info Stream
 	delivery.Reason = err.Error()
 	if delay := rateLimitDelay(err); delay > 0 {
 		a.markDestinationRateLimited(channel.ID, webhook.ID, delay)
-		a.addActivity(deliveryLevelError, fmt.Sprintf("Rate limited %s %s; retrying after %s.", failure.RateLabel, webhook.Label, formatDuration(delay)))
+		a.addActivity(deliveryLevelError, fmt.Sprintf("Rate limited %s %s; retrying after %s.", failure.RateLabel, webhook.Label, formatutil.Duration(delay)))
 		if failure.RateKind != "" {
 			delivery.Kind = failure.RateKind
 		}
 		if failure.RateLevel != "" {
 			delivery.Level = failure.RateLevel
 		}
-		delivery.Reason = fmt.Sprintf("rate limited; retrying after %s", formatDuration(delay))
+		delivery.Reason = fmt.Sprintf("rate limited; retrying after %s", formatutil.Duration(delay))
 	} else {
 		if failure.ClearOnPermanent && cleanupClearOnError(err) {
 			a.clearLiveMessage(channel.ID, webhook.ID)

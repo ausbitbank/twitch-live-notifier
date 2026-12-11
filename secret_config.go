@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/secret"
 )
 
 const redactedURLMessage = "The webhook URL was redacted in this backup. Re-enter it on the Destinations page."
@@ -11,7 +12,7 @@ const redactedURLMessage = "The webhook URL was redacted in this backup. Re-ente
 // A missing or unreadable secret does not make the whole config unreadable; the
 // destination is marked invalid so the user can re-enter the URL.
 func resolveConfigSecrets(cfg *Config, dir string) {
-	store, err := openSecretStore(dir)
+	store, err := secret.Open(dir)
 	if err != nil {
 		markSecretUnavailable(cfg)
 		return
@@ -60,7 +61,7 @@ func markSecretUnavailable(cfg *Config) {
 // been moved into the secret store. If anything fails, the original config is
 // returned unchanged so a keyring problem cannot silently blank the URLs.
 func protectConfigSecrets(cfg Config, dir string) Config {
-	store, err := openSecretStore(dir)
+	store, err := secret.Open(dir)
 	if err != nil {
 		return cfg
 	}
@@ -108,7 +109,7 @@ func protectConfigSecrets(cfg Config, dir string) Config {
 			}
 		}
 	}
-	for id := range store.entries {
+	for _, id := range store.IDs() {
 		if !allowed[id] {
 			store.Delete(id)
 		}

@@ -188,6 +188,7 @@ var (
 	errCheckInProgress     = errors.New("a check is already running")
 	errChannelNotFound     = errors.New("streamer not found")
 	errDestinationNotFound = errors.New("destination not found")
+	errAppNotStarted       = errors.New("the app has not started yet")
 )
 
 // beginCheckLocked marks a check as running. The caller holds a.mu and must
@@ -203,7 +204,29 @@ func (a *App) beginCheckLocked() error {
 func (a *App) beginCheck() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.ctx == nil {
+		return errAppNotStarted
+	}
 	return a.beginCheckLocked()
+}
+
+// beginChannelCheck performs the start preconditions and returns the channel
+// snapshot in one lock.
+func (a *App) beginChannelCheck(id string) (Channel, []Webhook, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ctx == nil {
+		return Channel{}, nil, errAppNotStarted
+	}
+	if err := a.beginCheckLocked(); err != nil {
+		return Channel{}, nil, err
+	}
+	index := a.channelIndexLocked(id)
+	if index < 0 {
+		a.checking = false
+		return Channel{}, nil, errChannelNotFound
+	}
+	return a.cfg.Channels[index], append([]Webhook(nil), a.cfg.Webhooks...), nil
 }
 
 // checkParentContext returns the app context. It is nil until Start has run.
@@ -245,16 +268,9 @@ func (a *App) recordCheckResult(summary CheckSummary, err error) {
 // StartCheck starts an asynchronous check. It returns an error when the app
 // has not been started or another check is already running.
 func (a *App) StartCheck() error {
-	a.mu.Lock()
-	if a.ctx == nil {
-		a.mu.Unlock()
-		return errors.New("the app has not started yet")
-	}
-	if err := a.beginCheckLocked(); err != nil {
-		a.mu.Unlock()
+	if err := a.beginCheck(); err != nil {
 		return err
 	}
-	a.mu.Unlock()
 	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
 		return a.runCheck(ctx)
 	})
@@ -262,24 +278,10 @@ func (a *App) StartCheck() error {
 }
 
 func (a *App) StartChannelCheck(id string) error {
-	a.mu.Lock()
-	if a.ctx == nil {
-		a.mu.Unlock()
-		return errors.New("the app has not started yet")
-	}
-	if err := a.beginCheckLocked(); err != nil {
-		a.mu.Unlock()
+	channel, webhooks, err := a.beginChannelCheck(id)
+	if err != nil {
 		return err
 	}
-	index := a.channelIndexLocked(id)
-	if index < 0 {
-		a.checking = false
-		a.mu.Unlock()
-		return errChannelNotFound
-	}
-	channel := a.cfg.Channels[index]
-	webhooks := append([]Webhook(nil), a.cfg.Webhooks...)
-	a.mu.Unlock()
 
 	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
 		// Use the same batched fetch path as the scheduled monitor so manual
@@ -293,9 +295,12 @@ func (a *App) StartChannelCheck(id string) error {
 }
 
 func (a *App) RunCheckNow(ctx context.Context) (CheckSummary, error) {
-	if err := a.beginCheck(); err != nil {
+	a.mu.Lock()
+	if err := a.beginCheckLocked(); err != nil {
+		a.mu.Unlock()
 		return CheckSummary{}, err
 	}
+	a.mu.Unlock()
 	defer a.finishCheck()
 	ctx, cancel := context.WithTimeout(ctx, defaultCheckTimeout)
 	defer cancel()
@@ -355,158 +360,6 @@ func (a *App) finishCheck() {
 	a.lastCheck = time.Now()
 	a.mu.Unlock()
 }
-
-func (a *App) statusFor(channelID string) ChannelStatus {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.statuses[channelID]
-}
-
-func statusFromUser(user *twitchUser, now time.Time) ChannelStatus {
-	status := ChannelStatus{
-		LastChecked: now.UTC().Format(time.RFC3339),
-	}
-	if user.Stream != nil {
-		status.Live = true
-		status.Title = streamTitle(user.Stream)
-		status.Game = strings.TrimSpace(user.Stream.Game.Name)
-		status.Viewers = user.Stream.ViewersCount
-		status.Thumbnail = firstNonEmpty(user.Stream.PreviewImageURL, user.BannerImageURL, user.ProfileImageURL)
-		status.StartedAt = user.Stream.CreatedAt
-	}
-	if user.LastBroadcast != nil {
-		status.LastTitle = strings.TrimSpace(user.LastBroadcast.Title)
-		status.LastGame = strings.TrimSpace(user.LastBroadcast.Game.Name)
-		status.LastStartedAt = user.LastBroadcast.StartedAt
-		status.LastThumbnail = firstNonEmpty(user.BannerImageURL, user.LastBroadcast.Game.BoxArtURL, user.ProfileImageURL)
-	}
-	return status
-}
-
-func (a *App) ConfigSnapshot() Config {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return cloneConfig(a.cfg)
-}
-
-// StateSnapshot returns the read-only snapshot used by the dashboard API.
-func (a *App) StateSnapshot() DashboardState {
-	a.mu.RLock()
-	cfg := cloneConfig(a.cfg)
-	statuses := make(map[string]ChannelStatus, len(a.statuses))
-	for id, status := range a.statuses {
-		statuses[id] = status
-	}
-	activity := append([]Activity(nil), a.activity...)
-	checking := a.checking
-	lastCheck := a.lastCheck
-	lastCheckSummary := a.lastCheckSummary
-	lastCheckError := a.lastCheckError
-	dataDir := filepath.Dir(a.configPath)
-	update := a.updateStatus
-	a.mu.RUnlock()
-	if update.CurrentVersion == "" {
-		update.CurrentVersion = Version
-	}
-
-	lastCheckText := ""
-	if !lastCheck.IsZero() {
-		lastCheckText = lastCheck.UTC().Format(time.RFC3339)
-	}
-	dashboardTokenSet := cfg.Settings.DashboardTokenHash != ""
-	cfg.Settings.DashboardTokenHash = ""
-	summary := DeliverySummary{WindowHours: 24}
-	if a.history != nil {
-		summary = a.history.Summary(time.Now(), 24*time.Hour)
-	}
-	return DashboardState{
-		Version:               Version,
-		Config:                cfg,
-		Statuses:              statuses,
-		Activity:              activity,
-		Checking:              checking,
-		LastCheck:             lastCheckText,
-		LastCheckSummary:      lastCheckSummary,
-		LastCheckError:        lastCheckError,
-		DataDir:               dataDir,
-		Platform:              platformName(),
-		StartAtLoginSupported: startAtLoginSupported(),
-		Placeholders:          templatePlaceholders,
-		DefaultTemplate:       defaultTemplate(),
-		DefaultEndedTemplate:  defaultEndedTemplate(),
-		DashboardTokenSet:     dashboardTokenSet,
-		Update:                update,
-		TwitchConnectEnabled:  twitchOAuthClientID() != "",
-		DeliverySummary:       summary,
-	}
-}
-
-func (a *App) UpdateSettings(settings Settings) error {
-	settings.PollSeconds = normalizePollSeconds(settings.PollSeconds)
-	settings.Theme = normalizeTheme(settings.Theme)
-
-	a.mu.RLock()
-	old := a.cfg.Settings
-	a.mu.RUnlock()
-	if settings.StartAtLogin != old.StartAtLogin {
-		if err := setAutoStart(settings.StartAtLogin); err != nil {
-			return err
-		}
-	}
-
-	a.mu.Lock()
-	settings.DashboardTokenHash = a.cfg.Settings.DashboardTokenHash
-	a.cfg.Settings = settings
-	err := a.persistLocked()
-	a.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	a.wakeMonitor()
-	return nil
-}
-
-func (a *App) TogglePause() (bool, error) {
-	a.mu.Lock()
-	paused := !a.cfg.Settings.Paused
-	a.cfg.Settings.Paused = paused
-	err := a.persistLocked()
-	a.mu.Unlock()
-	if err != nil {
-		return paused, err
-	}
-	a.wakeMonitor()
-	if paused {
-		a.addActivity(deliveryLevelInfo, "Monitoring paused.")
-	} else {
-		a.addActivity(deliveryLevelInfo, "Monitoring resumed.")
-		if a.enableAutoCheck {
-			_ = a.StartCheck()
-		}
-	}
-	return paused, nil
-}
-
-func (a *App) IsPaused() bool {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.cfg.Settings.Paused
-}
-
-func (a *App) pollInterval() time.Duration {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return time.Duration(normalizePollSeconds(a.cfg.Settings.PollSeconds)) * time.Second
-}
-
-func (a *App) wakeMonitor() {
-	select {
-	case a.wake <- struct{}{}:
-	default:
-	}
-}
-
-const maxActivityEntries = 100
 
 func (a *App) addActivity(level LogLevel, message string) {
 	a.mu.Lock()
@@ -610,12 +463,4 @@ func findWebhook(webhooks []Webhook, id string) *Webhook {
 		}
 	}
 	return nil
-}
-
-func (a *App) DataDir() string {
-	return filepath.Dir(a.configPath)
-}
-
-func (a *App) OpenDataFolder() error {
-	return openFolder(a.DataDir())
 }

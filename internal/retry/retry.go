@@ -1,4 +1,4 @@
-package main
+package retry
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 
 // retrySleep is a variable so tests can avoid real waiting. It must honor
 // context cancellation so shutdown does not hang on a long rate-limit delay.
-var retrySleep = func(ctx context.Context, delay time.Duration) error {
+var Sleep = func(ctx context.Context, delay time.Duration) error {
 	if delay <= 0 {
 		return ctx.Err()
 	}
@@ -26,7 +26,7 @@ var retrySleep = func(ctx context.Context, delay time.Duration) error {
 
 // backoffDelay returns base * 2^attempt with up to 50% positive jitter, capped
 // at max. Jitter spreads retries when many streamers fail together.
-func backoffDelay(attempt int, base, max time.Duration) time.Duration {
+func Backoff(attempt int, base, max time.Duration) time.Duration {
 	if attempt < 0 {
 		attempt = 0
 	}
@@ -47,7 +47,7 @@ func backoffDelay(attempt int, base, max time.Duration) time.Duration {
 	return delay
 }
 
-func retryAfterFromHeaders(value string) time.Duration {
+func AfterFromHeaders(value string) time.Duration {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return 0
@@ -59,7 +59,7 @@ func retryAfterFromHeaders(value string) time.Duration {
 	return time.Duration(seconds * float64(time.Second))
 }
 
-func minDuration(value, minimum time.Duration) time.Duration {
+func MinDuration(value, minimum time.Duration) time.Duration {
 	if value < minimum {
 		return minimum
 	}

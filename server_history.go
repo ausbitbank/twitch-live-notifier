@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
 // registerHistoryRoutes wires the delivery-history and diagnostics endpoints.
@@ -72,7 +73,7 @@ func historyFilters(r *http.Request) DeliveryFilters {
 		Level:     r.URL.Query().Get("level"),
 		ChannelID: r.URL.Query().Get("channel_id"),
 		WebhookID: r.URL.Query().Get("webhook_id"),
-		Query:     firstNonEmpty(r.URL.Query().Get("q"), r.URL.Query().Get("query"), r.URL.Query().Get("search")),
+		Query:     formatutil.FirstNonEmpty(r.URL.Query().Get("q"), r.URL.Query().Get("query"), r.URL.Query().Get("search")),
 	}
 }
 

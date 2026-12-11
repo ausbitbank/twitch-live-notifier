@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/retry"
 )
 
 const (
@@ -139,7 +140,7 @@ func retryTwitch(ctx context.Context, attempt func() (retryAfter time.Duration, 
 		if !retryable || n == twitchMaxAttempts-1 {
 			break
 		}
-		if sleepErr := retrySleep(ctx, twitchRetryDelay(n, retryAfter)); sleepErr != nil {
+		if sleepErr := retry.Sleep(ctx, twitchRetryDelay(n, retryAfter)); sleepErr != nil {
 			return false, sleepErr
 		}
 	}
@@ -148,7 +149,7 @@ func retryTwitch(ctx context.Context, attempt func() (retryAfter time.Duration, 
 
 // twitchRetryDelay applies the shared exponential backoff and Retry-After clamp.
 func twitchRetryDelay(attempt int, retryAfter time.Duration) time.Duration {
-	delay := backoffDelay(attempt, twitchRetryBase, twitchRetryMax)
+	delay := retry.Backoff(attempt, twitchRetryBase, twitchRetryMax)
 	if retryAfter > delay {
 		delay = retryAfter
 	}
@@ -196,7 +197,7 @@ func postTwitchGQL(ctx context.Context, body []byte, referer string) ([]byte, ti
 		return nil, 0, true, fmt.Errorf("could not read the Twitch response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		retryAfter := retryAfterFromHeaders(resp.Header.Get("Retry-After"))
+		retryAfter := retry.AfterFromHeaders(resp.Header.Get("Retry-After"))
 		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		if resp.StatusCode == http.StatusTooManyRequests {
 			return nil, retryAfter, true, fmt.Errorf("Twitch rate limited the request (HTTP 429)")

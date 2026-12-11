@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
 func testStreamInfo() StreamInfo {
@@ -212,11 +213,11 @@ func TestValidateTemplate(t *testing.T) {
 }
 
 func TestFormatHelpers(t *testing.T) {
-	if got := formatCount(1234567); got != "1,234,567" {
-		t.Errorf("formatCount = %q", got)
+	if got := formatutil.Count(1234567); got != "1,234,567" {
+		t.Errorf("formatutil.Count = %q", got)
 	}
-	if got := formatDuration(2*time.Hour + 11*time.Minute); got != "2h 11m" {
-		t.Errorf("formatDuration = %q", got)
+	if got := formatutil.Duration(2*time.Hour + 11*time.Minute); got != "2h 11m" {
+		t.Errorf("formatutil.Duration = %q", got)
 	}
 }
 

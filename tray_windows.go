@@ -168,30 +168,12 @@ func runDesktop(configPath string, pathErr error, open bool) int {
 	}
 	defer procCloseHandle.Call(uintptr(mutex))
 
-	app, err := NewApp(configPath)
+	app, dashboard, quit, cancel, err := bootDashboard(configPath, "")
 	if err != nil {
 		showMessage(appName, "❌ "+err.Error(), true)
 		return 1
 	}
-	if err := app.EnsureConfig(); err != nil {
-		showMessage(appName, "❌ "+err.Error(), true)
-		return 1
-	}
-	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	app.Start(ctx)
-
-	quit := make(chan struct{}, 1)
-	dashboard, err := startDashboard(app, func() {
-		select {
-		case quit <- struct{}{}:
-		default:
-		}
-	}, "")
-	if err != nil {
-		showMessage(appName, "❌ "+err.Error(), true)
-		return 1
-	}
 	defer func() {
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer shutdownCancel()

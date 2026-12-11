@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"twitch-live-notifier/internal/retry"
 )
 
 // discordRateLimiter keeps a small in-memory view of Discord's per-webhook
@@ -53,7 +54,7 @@ func (l *discordRateLimiter) wait(ctx context.Context, rawURL string) error {
 			RetryAfter: delay,
 		}
 	}
-	return retrySleep(ctx, delay)
+	return retry.Sleep(ctx, delay)
 }
 
 func (l *discordRateLimiter) deferFor(rawURL string, delay time.Duration) {
@@ -90,9 +91,9 @@ func (l *discordRateLimiter) observe(rawURL string, headers http.Header) {
 		l.clear(rawURL)
 		return
 	}
-	resetAfter := retryAfterFromHeaders(headers.Get("X-RateLimit-Reset-After"))
+	resetAfter := retry.AfterFromHeaders(headers.Get("X-RateLimit-Reset-After"))
 	if resetAfter <= 0 {
-		resetAfter = retryAfterFromHeaders(headers.Get("Retry-After"))
+		resetAfter = retry.AfterFromHeaders(headers.Get("Retry-After"))
 	}
 	l.deferFor(rawURL, resetAfter)
 }

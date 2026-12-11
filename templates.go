@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 	"unicode/utf8"
 )
 
@@ -220,7 +221,7 @@ func renderMessageWithTemplate(text string, info StreamInfo, webhook Webhook, ra
 	template := normalizeTemplate(rawTemplate)
 	liveFor := "Ended"
 	if info.Live && !info.StartedAt.IsZero() {
-		liveFor = formatDuration(now.Sub(info.StartedAt))
+		liveFor = formatutil.Duration(now.Sub(info.StartedAt))
 	}
 	started := "—"
 	if !info.StartedAt.IsZero() {
@@ -228,7 +229,7 @@ func renderMessageWithTemplate(text string, info StreamInfo, webhook Webhook, ra
 	}
 	viewers := "—"
 	if info.Live {
-		viewers = formatCount(info.Viewers)
+		viewers = formatutil.Count(info.Viewers)
 	}
 	discordMention := "@" + info.Streamer
 	if streamerPingEnabled(template) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"twitch-live-notifier/internal/formatutil"
 )
 
 // Health is the public health payload returned by /healthz.
@@ -108,7 +109,7 @@ func (a *App) Health() Health {
 		health.Reason = "no check has completed yet"
 	case !lastCheck.IsZero() && now.Sub(lastCheck) > staleAfter:
 		health.Status = healthStatusUnhealthy
-		health.Reason = fmt.Sprintf("last check was %s ago", formatDuration(now.Sub(lastCheck)))
+		health.Reason = fmt.Sprintf("last check was %s ago", formatutil.Duration(now.Sub(lastCheck)))
 	}
 	return health
 }

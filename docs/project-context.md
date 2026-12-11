@@ -60,17 +60,19 @@ Core promises:
 | --- | --- |
 | `main.go` | CLI parsing, mode dispatch, usage, `--check`, `--serve`, `--background`, `--healthcheck` |
 | `app.go` | App state, lifecycle, monitor loop, check lifecycle, persistence, activity |
+| `app_state.go` | Read-only config/state snapshots and channel status mapping |
+| `app_settings.go` | Settings mutation, pause/resume, poll interval, monitor wake |
 | `app_check.go` | Twitch check continuation, delivery lifecycle, cleanup, live-message edits |
 | `app_config.go` | Channel and webhook mutations and validation |
 | `app_delivery.go` | Destination bookkeeping, rate-limit windows, webhook health, delivery failures |
 | `app_preview.go` | Preview, test webhook, sample delivery |
-| `config.go` | Config types, defaults, migration, load/save, Discord ID/role/button normalization |
+| `config.go` | Config types, defaults, migration, load/save |
 | `config_normalize.go` | Config and template normalization, defaults, clones |
 | `config_validate.go` | Login, webhook URL, role, button, thread and cleanup validation |
 | `config_export.go` | Backup export/import and export filename |
-| `secret.go` | Secret store, AES-GCM protection, fallback key file |
-| `secret_unix.go` | macOS Keychain / Linux libsecret key lookup and storage |
-| `secret_windows.go` | Windows DPAPI protect/unprotect |
+| `internal/secret/` | Secret store, AES-GCM fallback, Keychain/libsecret, DPAPI |
+| `internal/retry/` | Exponential backoff, jitter, Retry-After parsing, context sleeps |
+| `internal/formatutil/` | Shared display formatting helpers |
 | `secret_config.go` | Resolve/encrypt config secrets |
 | `twitch_oauth.go` | Device-code sign-in, Helix user/follows lookups |
 | `twitch_batch.go` | Aliased Twitch GraphQL batching with bounded concurrency |
@@ -80,7 +82,8 @@ Core promises:
 | `server_import.go` | `POST /api/channels/import` and the no-login import endpoint |
 | `server_bulk.go` | `POST /api/channels/bulk-action` and bulk channel mutations |
 | `auth.go` | Optional dashboard token hashing and API middleware |
-| `update.go` | Cached GitHub-release update check, manifest parsing, asset selection |
+| `update.go` | Cached GitHub-release update check and status orchestration |
+| `update_manifest.go` | Manifest/checksum parsing, asset selection, architecture matching |
 | `update_manager.go` | Update job lifecycle, progress, restart orchestration |
 | `update_archive.go` | Archive extraction and safe path validation |
 | `update_fetch.go` | Download, checksum verification, preflight, install target detection |
@@ -94,7 +97,6 @@ Core promises:
 | `server_webhook_inspect.go` | Non-secret webhook metadata for onboarding labels |
 | `filters.go` | Per-streamer filter normalization, validation, and evaluation |
 | `health.go` | `/healthz` payload, monitor liveness rules, healthcheck CLI probe |
-| `retry.go` | Exponential backoff with jitter and context-aware retry sleeps |
 | `server.go` | Local HTTP server, embedded dashboard, security headers, listen/health/quit |
 | `server_routes.go` | Channel, webhook, settings and config route registration |
 | `templates.go` | Placeholders, fallback syntax, custom fields, route templates, validation, rendering |

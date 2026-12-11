@@ -1,4 +1,4 @@
-package main
+package formatutil
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 )
 
 // setStringIfNotEmpty copies value when it is non-empty and different.
-func setStringIfNotEmpty(target *string, value string) bool {
+func SetStringIfNotEmpty(target *string, value string) bool {
 	if value == "" || *target == value {
 		return false
 	}
@@ -16,7 +16,7 @@ func setStringIfNotEmpty(target *string, value string) bool {
 	return true
 }
 
-func firstNonEmpty(values ...string) string {
+func FirstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
 			return value
@@ -25,7 +25,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func formatDuration(duration time.Duration) string {
+func Duration(duration time.Duration) string {
 	if duration < 0 {
 		duration = 0
 	}
@@ -43,7 +43,7 @@ func formatDuration(duration time.Duration) string {
 	}
 }
 
-func formatCount(value int) string {
+func Count(value int) string {
 	raw := strconv.Itoa(value)
 	if len(raw) <= 3 {
 		return raw
