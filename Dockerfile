@@ -8,6 +8,7 @@ ARG TWITCH_LIVE_CLIENT_ID=""
 WORKDIR /src
 COPY go.mod ./
 COPY *.go ./
+COPY internal ./internal
 COPY web ./web
 RUN ldflags="-s -w -X main.defaultTwitchOAuthClientID=${TWITCH_LIVE_CLIENT_ID}"; \
     if [ -n "${VERSION}" ]; then ldflags="${ldflags} -X main.Version=${VERSION}"; fi; \

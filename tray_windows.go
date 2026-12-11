@@ -198,13 +198,16 @@ func runDesktop(configPath string, pathErr error, open bool) int {
 	}
 	activeTray = tray
 
+	lifecycleDone := make(chan struct{})
+	defer close(lifecycleDone)
+
 	go func() {
 		select {
 		case <-quit:
 			if tray.hwnd != 0 {
 				procPostMessageW.Call(tray.hwnd, wmAppQuit, 0, 0)
 			}
-		case <-ctx.Done():
+		case <-lifecycleDone:
 		}
 	}()
 
