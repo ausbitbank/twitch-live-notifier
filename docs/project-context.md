@@ -98,7 +98,10 @@ Core promises:
 | `filters.go` | Per-streamer filter normalization, validation, and evaluation |
 | `health.go` | `/healthz` payload, monitor liveness rules, healthcheck CLI probe |
 | `server.go` | Local HTTP server, embedded dashboard, security headers, listen/health/quit |
-| `server_routes.go` | Channel, webhook, settings and config route registration |
+| `server_channels.go` | Channel routes and bulk/import handlers |
+| `server_webhooks.go` | Webhook routes and test/preview handlers |
+| `server_settings.go` | Settings, pause, check and preview routes |
+| `server_config.go` | Config export/import, token, data-folder and quit routes |
 | `templates.go` | Placeholders, fallback syntax, custom fields, route templates, validation, rendering |
 | `discord_payload.go` | Discord payload assembly, links, allowed mentions |
 | `twitch_view.go` | Twitch profile/stream to view-model mapping |
