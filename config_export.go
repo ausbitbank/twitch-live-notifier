@@ -131,7 +131,7 @@ func (a *App) ImportConfig(data []byte) error {
 	if err != nil {
 		return err
 	}
-	a.addActivity("success", "Restored settings from a backup.")
+	a.addActivity(deliveryLevelSuccess, "Restored settings from a backup.")
 	a.wakeMonitor()
 	return nil
 }

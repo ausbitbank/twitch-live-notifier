@@ -27,7 +27,7 @@ func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
 	if err != nil {
 		return err
 	}
-	a.addActivity("info", "Updated filters for "+name+".")
+	a.addActivity(deliveryLevelInfo, "Updated filters for "+name+".")
 	if a.enableAutoCheck {
 		a.StartCheck()
 	}
@@ -89,7 +89,7 @@ func (a *App) AddChannelContext(ctx context.Context, loginInput string) (Channel
 	}
 	a.mu.Unlock()
 
-	a.addActivity("success", "Added "+channel.DisplayName+".")
+	a.addActivity(deliveryLevelSuccess, "Added "+channel.DisplayName+".")
 	if a.enableAutoCheck {
 		a.StartCheck()
 	}
@@ -108,7 +108,7 @@ func (a *App) RemoveChannel(id string) error {
 	delete(a.statuses, id)
 	err := a.persistLocked()
 	if err == nil {
-		a.activity = append(a.activity, Activity{ID: newID(), Time: time.Now(), Level: "info", Message: "Removed " + name + "."})
+		a.addActivityLocked(deliveryLevelInfo, "Removed "+name+".")
 	}
 	return err
 }
@@ -131,7 +131,7 @@ func (a *App) SetChannelEnabled(id string, enabled bool) error {
 	if enabled {
 		message = "Resumed " + name + "."
 	}
-	a.addActivity("info", message)
+	a.addActivity(deliveryLevelInfo, message)
 	if enabled && a.enableAutoCheck {
 		a.StartCheck()
 	}
@@ -162,9 +162,9 @@ func (a *App) SetChannelDiscordID(id, rawDiscordID string) error {
 		return err
 	}
 	if discordID == "" {
-		a.addActivity("info", "Removed Discord ping for "+name+".")
+		a.addActivity(deliveryLevelInfo, "Removed Discord ping for "+name+".")
 	} else {
-		a.addActivity("info", "Updated Discord ping for "+name+".")
+		a.addActivity(deliveryLevelInfo, "Updated Discord ping for "+name+".")
 	}
 	return nil
 }
@@ -203,7 +203,7 @@ func (a *App) SetDestinations(channelID string, webhookIDs []string) error {
 	if err != nil {
 		return err
 	}
-	a.addActivity("info", "Updated destinations for "+name+".")
+	a.addActivity(deliveryLevelInfo, "Updated destinations for "+name+".")
 	if added && a.enableAutoCheck {
 		a.StartCheck()
 	}
@@ -253,9 +253,9 @@ func (a *App) SetRouteTemplate(channelID, webhookID string, template *Template) 
 		return err
 	}
 	if validated == nil {
-		a.addActivity("info", fmt.Sprintf("Using the %s template for %s.", webhookLabel, channelName))
+		a.addActivity(deliveryLevelInfo, fmt.Sprintf("Using the %s template for %s.", webhookLabel, channelName))
 	} else {
-		a.addActivity("info", fmt.Sprintf("Saved a custom template for %s → %s.", channelName, webhookLabel))
+		a.addActivity(deliveryLevelInfo, fmt.Sprintf("Saved a custom template for %s → %s.", channelName, webhookLabel))
 	}
 	return nil
 }
@@ -302,10 +302,12 @@ func (a *App) AddWebhookInput(input WebhookInput) (Webhook, error) {
 	if err := a.persistLocked(); err != nil {
 		return Webhook{}, err
 	}
-	a.activity = append(a.activity, Activity{ID: newID(), Time: time.Now(), Level: "success", Message: "Added destination " + validated.Label + "."})
+	a.addActivityLocked(deliveryLevelSuccess, "Added destination "+validated.Label+".")
 	return webhook, nil
 }
 
+// UpdateWebhookInput replaces every editable field of a destination. Callers
+// that only want to change one field must send the complete current values.
 func (a *App) UpdateWebhookInput(id string, input WebhookInput) (Webhook, error) {
 	validated, err := validateWebhookInput(input)
 	if err != nil {
@@ -369,7 +371,7 @@ func (a *App) UpdateWebhookInput(id string, input WebhookInput) (Webhook, error)
 	}
 	webhook := a.cfg.Webhooks[index]
 	a.mu.Unlock()
-	a.addActivity("info", "Updated destination "+validated.Label+".")
+	a.addActivity(deliveryLevelInfo, "Updated destination "+validated.Label+".")
 	if validated.Enabled && (!wasEnabled || urlChanged) && a.enableAutoCheck {
 		a.StartCheck()
 	}
@@ -447,7 +449,7 @@ func (a *App) RemoveWebhook(id string) error {
 	}
 	err := a.persistLocked()
 	if err == nil {
-		a.activity = append(a.activity, Activity{ID: newID(), Time: time.Now(), Level: "info", Message: "Removed destination " + label + "."})
+		a.addActivityLocked(deliveryLevelInfo, "Removed destination "+label+".")
 	}
 	return err
 }

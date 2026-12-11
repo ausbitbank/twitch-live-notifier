@@ -173,7 +173,7 @@ func (a *App) recordDiscordFailure(channel Channel, webhook Webhook, info Stream
 	delivery.Reason = err.Error()
 	if delay := rateLimitDelay(err); delay > 0 {
 		a.markDestinationRateLimited(channel.ID, webhook.ID, delay)
-		a.addActivity("error", fmt.Sprintf("Rate limited %s %s; retrying after %s.", failure.RateLabel, webhook.Label, formatDuration(delay)))
+		a.addActivity(deliveryLevelError, fmt.Sprintf("Rate limited %s %s; retrying after %s.", failure.RateLabel, webhook.Label, formatDuration(delay)))
 		if failure.RateKind != "" {
 			delivery.Kind = failure.RateKind
 		}
@@ -185,7 +185,7 @@ func (a *App) recordDiscordFailure(channel Channel, webhook Webhook, info Stream
 		if failure.ClearOnPermanent && cleanupClearOnError(err) {
 			a.clearLiveMessage(channel.ID, webhook.ID)
 		}
-		a.addActivity("error", fmt.Sprintf("Could not %s %s: %v", failure.Operation, webhook.Label, err))
+		a.addActivity(deliveryLevelError, fmt.Sprintf("Could not %s %s: %v", failure.Operation, webhook.Label, err))
 	}
 	a.recordDelivery(delivery)
 }
@@ -222,6 +222,6 @@ func (a *App) recordFilterSkip(channelID, streamID, reason string) {
 	a.mu.Unlock()
 
 	if changed {
-		a.addActivity("info", fmt.Sprintf("Skipped alert for %s: %s.", name, reason))
+		a.addActivity(deliveryLevelInfo, fmt.Sprintf("Skipped alert for %s: %s.", name, reason))
 	}
 }

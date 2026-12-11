@@ -12,10 +12,20 @@ type bulkActionResponse struct {
 	Removed int `json:"removed"`
 }
 
+type BulkAction string
+
+const (
+	bulkActionEnable   BulkAction = "enable"
+	bulkActionDisable  BulkAction = "disable"
+	bulkActionDelete   BulkAction = "delete"
+	bulkActionAssign   BulkAction = "assign"
+	bulkActionUnassign BulkAction = "unassign"
+)
+
 type bulkActionRequest struct {
-	ChannelIDs []string `json:"channel_ids"`
-	Action     string   `json:"action"`
-	WebhookIDs []string `json:"webhook_ids"`
+	ChannelIDs []string   `json:"channel_ids"`
+	Action     BulkAction `json:"action"`
+	WebhookIDs []string   `json:"webhook_ids"`
 }
 
 // registerBulkRoutes adds the multi-select channel action endpoint. The main
@@ -45,8 +55,8 @@ func registerBulkRoutes(mux *http.ServeMux, app *App) {
 // BulkChannelAction applies one action to many channels and persists once.
 // Deletes also drop the in-memory status. A check is triggered only for
 // enable and assign, matching the single-channel endpoints.
-func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs []string) (bulkActionResponse, error) {
-	action = strings.ToLower(strings.TrimSpace(action))
+func (a *App) BulkChannelAction(action BulkAction, channelIDs []string, webhookIDs []string) (bulkActionResponse, error) {
+	action = BulkAction(strings.ToLower(strings.TrimSpace(string(action))))
 	switch action {
 	case "enable", "disable", "delete", "assign", "unassign":
 	default:
@@ -68,7 +78,7 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 	}
 
 	var assignedWebhooks []string
-	if action == "assign" || action == "unassign" {
+	if action == bulkActionAssign || action == bulkActionUnassign {
 		if len(webhookIDs) == 0 {
 			return bulkActionResponse{}, errors.New("choose at least one destination")
 		}
@@ -86,8 +96,8 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 	changed := false
 	err := a.mutateState(func(cfg *Config, statuses map[string]ChannelStatus) (bool, error) {
 		switch action {
-		case "enable", "disable":
-			want := action == "enable"
+		case bulkActionEnable, bulkActionDisable:
+			want := action == bulkActionEnable
 			for _, channelID := range ids {
 				index := channelIndexIn(cfg, channelID)
 				if index < 0 {
@@ -99,7 +109,7 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 					changed = true
 				}
 			}
-		case "delete":
+		case bulkActionDelete:
 			selected := make(map[string]bool, len(ids))
 			for _, channelID := range ids {
 				selected[channelID] = true
@@ -115,7 +125,7 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 				remaining = append(remaining, channel)
 			}
 			cfg.Channels = remaining
-		case "assign", "unassign":
+		case bulkActionAssign, bulkActionUnassign:
 			selected := make(map[string]bool, len(assignedWebhooks))
 			for _, webhookID := range assignedWebhooks {
 				selected[webhookID] = true
@@ -127,7 +137,7 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 				}
 				response.Updated++
 				destinations := append([]Destination(nil), cfg.Channels[index].Destinations...)
-				if action == "assign" {
+				if action == bulkActionAssign {
 					existing := make(map[string]bool, len(destinations))
 					for _, destination := range destinations {
 						existing[destination.WebhookID] = true
@@ -163,20 +173,20 @@ func (a *App) BulkChannelAction(action string, channelIDs []string, webhookIDs [
 		return response, nil
 	}
 
-	a.addActivity("info", bulkActionMessage(action, response.Updated, response.Removed, len(assignedWebhooks)))
-	if a.enableAutoCheck && (action == "enable" || action == "assign") {
+	a.addActivity(deliveryLevelInfo, bulkActionMessage(action, response.Updated, response.Removed, len(assignedWebhooks)))
+	if a.enableAutoCheck && (action == bulkActionEnable || action == bulkActionAssign) {
 		a.StartCheck()
 	}
 	return response, nil
 }
 
-func bulkActionMessage(action string, updated, removed, destinations int) string {
+func bulkActionMessage(action BulkAction, updated, removed, destinations int) string {
 	switch action {
 	case "enable":
 		return fmt.Sprintf("Enabled %d streamer%s.", updated, pluralSuffix(updated))
 	case "disable":
 		return fmt.Sprintf("Disabled %d streamer%s.", updated, pluralSuffix(updated))
-	case "delete":
+	case bulkActionDelete:
 		return fmt.Sprintf("Removed %d streamer%s.", removed, pluralSuffix(removed))
 	case "assign":
 		return fmt.Sprintf("Assigned %d streamer%s to %d destination%s.", updated, pluralSuffix(updated), destinations, pluralSuffix(destinations))

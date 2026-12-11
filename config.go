@@ -82,13 +82,24 @@ type LiveMessage struct {
 type CleanupMode string
 
 const (
-	cleanupOff        CleanupMode = ""
-	cleanupDelete     CleanupMode = "delete"
-	cleanupEdit       CleanupMode = "edit"
-	cleanupPost       CleanupMode = "post"
-	cleanupLegacyOff  CleanupMode = "off"
-	cleanupLegacyNone CleanupMode = "none"
+	cleanupOff       CleanupMode = ""
+	cleanupDelete    CleanupMode = "delete"
+	cleanupEdit      CleanupMode = "edit"
+	cleanupPost      CleanupMode = "post"
+	cleanupAliasOff  CleanupMode = "off"
+	cleanupAliasNone CleanupMode = "none"
 )
+
+// isCleanupMode reports whether a value names a supported cleanup mode,
+// including the legacy off/none aliases.
+func isCleanupMode(mode CleanupMode) bool {
+	switch mode {
+	case cleanupOff, cleanupDelete, cleanupEdit, cleanupPost, cleanupAliasOff, cleanupAliasNone:
+		return true
+	default:
+		return false
+	}
+}
 
 // CleanupSettings controls what happens to the stored live message when a
 // stream ends.
@@ -257,6 +268,9 @@ func loadConfig(path string) (Config, error) {
 }
 
 func migrateLegacyConfig(cfg *Config, raw rawConfig) {
+	if raw.Version > 1 {
+		return
+	}
 	if len(cfg.Channels) > 0 || len(cfg.Webhooks) > 0 {
 		return
 	}

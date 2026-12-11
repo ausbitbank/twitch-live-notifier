@@ -21,7 +21,7 @@ const (
 	twitchImportMaxSelection = 1000
 
 	// bulkImportMaxLogins and bulkImportMaxTextBytes bound a single import
-	// request. The legacy /api/channels/bulk endpoint shares the same cap.
+	// request.
 	bulkImportMaxLogins    = 2000
 	bulkImportMaxTextBytes = 2 << 20
 )
@@ -342,9 +342,9 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (importResponse, e
 
 	result.Added = added
 	if added > 0 {
-		a.addActivity("success", fmt.Sprintf("Imported %d streamer%s from Twitch.", added, pluralSuffix(added)))
+		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("Imported %d streamer%s from Twitch.", added, pluralSuffix(added)))
 		if a.enableAutoCheck {
-			a.StartCheck()
+			_, _ = a.StartCheck()
 		}
 	}
 
@@ -392,9 +392,9 @@ func (a *App) importDestinations(webhookIDs []string) ([]string, bool, error) {
 	return selected, false, nil
 }
 
-// ImportChannelsFromRequest is the HTTP boundary shape for imports. Merging the
+// importChannelsFromRequest is the HTTP boundary shape for imports. Merging the
 // structured login list with the pasted blob happens here, not in handlers.
-func (a *App) ImportChannelsFromRequest(ctx context.Context, request importChannelsRequest) (importResponse, error) {
+func (a *App) importChannelsFromRequest(ctx context.Context, request importChannelsRequest) (importResponse, error) {
 	raw := append([]string(nil), request.Logins...)
 	if strings.TrimSpace(request.Text) != "" {
 		raw = append(raw, request.Text)
@@ -464,7 +464,7 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 	}
 
 	if len(pending) > 0 {
-		fetched := fetchTwitchChannelsBatchContext(ctx, pending)
+		fetched := fetchTwitchChannelsBatch(ctx, pending)
 
 		added := 0
 		assigned := 0
@@ -522,9 +522,9 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 
 	result.Total = result.Added + len(result.Skipped) + len(result.Failed)
 	if result.Added > 0 {
-		a.addActivity("success", fmt.Sprintf("Imported %d streamer%s from a list.", result.Added, pluralSuffix(result.Added)))
+		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("Imported %d streamer%s from a list.", result.Added, pluralSuffix(result.Added)))
 		if a.enableAutoCheck {
-			a.StartCheck()
+			_, _ = a.StartCheck()
 		}
 	}
 	return result, nil

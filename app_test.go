@@ -90,8 +90,8 @@ func TestTestWebhookDraftValidatesInput(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if _, err := app.TestWebhookDraftContext(context.Background(), testCase.url, testCase.username, testCase.avatar, testCase.thread); err == nil {
-				t.Fatal("TestWebhookDraftContext accepted invalid input")
+			if _, err := app.testWebhookDraftContext(context.Background(), testCase.url, testCase.username, testCase.avatar, testCase.thread); err == nil {
+				t.Fatal("testWebhookDraftContext accepted invalid input")
 			}
 		})
 	}
@@ -277,7 +277,7 @@ func TestSendSample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	count, err := app.SendSampleContext(context.Background(), channel.ID, []string{webhook.ID})
+	count, err := app.sendSampleContext(context.Background(), channel.ID, []string{webhook.ID})
 	if err != nil {
 		t.Fatalf("SendSample returned error: %v", err)
 	}
@@ -422,6 +422,9 @@ func TestUpdateSettings(t *testing.T) {
 
 func TestDashboardAPIStateAndGuards(t *testing.T) {
 	app := newTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	app.Start(ctx)
 	handler := withSecurity(newDashboardHandler(app, func() {}))
 	server := httptest.NewServer(handler)
 	defer server.Close()
@@ -434,7 +437,7 @@ func TestDashboardAPIStateAndGuards(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("state status = %d", response.StatusCode)
 	}
-	var state State
+	var state DashboardState
 	if err := json.NewDecoder(response.Body).Decode(&state); err != nil {
 		t.Fatalf("decode state: %v", err)
 	}

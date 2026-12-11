@@ -78,7 +78,7 @@ func TestSetDashboardTokenValidationAndClear(t *testing.T) {
 	if err := app.SetDashboardToken("abc"); err == nil {
 		t.Fatal("short token accepted")
 	}
-	if err := app.SetDashboardToken("long-enough"); err != nil {
+	if err := app.SetDashboardToken("long-enough-token"); err != nil {
 		t.Fatalf("SetDashboardToken returned error: %v", err)
 	}
 	if err := app.SetDashboardToken(""); err != nil {

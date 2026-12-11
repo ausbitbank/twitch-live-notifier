@@ -35,7 +35,7 @@ type Activity struct {
 	Message string    `json:"message"`
 }
 
-type State struct {
+type DashboardState struct {
 	Version               string                   `json:"version"`
 	Config                Config                   `json:"config"`
 	Statuses              map[string]ChannelStatus `json:"statuses"`
@@ -134,10 +134,10 @@ func (a *App) Start(ctx context.Context) {
 	cfg := a.cfg
 	a.mu.Unlock()
 
-	a.addActivity("info", "Dashboard started.")
+	a.addActivity(deliveryLevelInfo, "Dashboard started.")
 	if cfg.Settings.StartAtLogin {
 		if err := setAutoStart(true); err != nil {
-			a.addActivity("error", "Could not update the Windows startup entry: "+err.Error())
+			a.addActivity(deliveryLevelError, "Could not update the Windows startup entry: "+err.Error())
 		}
 	}
 
@@ -147,7 +147,7 @@ func (a *App) Start(ctx context.Context) {
 		select {
 		case <-time.After(1500 * time.Millisecond):
 			if !a.IsPaused() {
-				a.StartCheck()
+				_, _ = a.StartCheck()
 			}
 		case <-a.ctx.Done():
 		}
@@ -178,7 +178,7 @@ func (a *App) monitorLoop() {
 		case <-a.wake:
 		case <-time.After(a.pollInterval()):
 			if !a.IsPaused() {
-				a.StartCheck()
+				_, _ = a.StartCheck()
 			}
 		}
 	}
@@ -238,23 +238,23 @@ func (a *App) recordCheckResult(summary CheckSummary, err error) {
 	a.mu.Unlock()
 }
 
-// StartCheck starts an asynchronous check. It returns false when the app has
-// not been started or another check is already running.
-func (a *App) StartCheck() bool {
+// StartCheck starts an asynchronous check. It returns false with an error when
+// the app has not been started or another check is already running.
+func (a *App) StartCheck() (bool, error) {
 	a.mu.Lock()
 	if a.ctx == nil {
 		a.mu.Unlock()
-		return false
+		return false, errors.New("the app has not started yet")
 	}
 	if err := a.beginCheckLocked(); err != nil {
 		a.mu.Unlock()
-		return false
+		return false, err
 	}
 	a.mu.Unlock()
 	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
 		return a.runCheck(ctx)
 	})
-	return true
+	return true, nil
 }
 
 func (a *App) StartChannelCheck(id string) (bool, error) {
@@ -280,7 +280,7 @@ func (a *App) StartChannelCheck(id string) (bool, error) {
 	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
 		// Use the same batched fetch path as the scheduled monitor so manual
 		// and automatic checks cannot drift.
-		results := fetchTwitchChannelsBatchContext(ctx, []string{channel.Login})
+		results := fetchTwitchChannelsBatch(ctx, []string{channel.Login})
 		result := results.Lookup(channel.Login)
 		posted, err := a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
 		return CheckSummary{Channels: 1, Posted: posted}, err
@@ -320,7 +320,7 @@ func (a *App) runCheck(ctx context.Context) (CheckSummary, error) {
 
 	var results twitchBatchResultSet
 	if len(logins) > 0 && ctx.Err() == nil {
-		results = fetchTwitchChannelsBatchContext(ctx, logins)
+		results = fetchTwitchChannelsBatch(ctx, logins)
 	}
 
 	for _, channel := range enabled {
@@ -386,7 +386,7 @@ func (a *App) ConfigSnapshot() Config {
 }
 
 // StateSnapshot returns the read-only snapshot used by the dashboard API.
-func (a *App) StateSnapshot() State {
+func (a *App) StateSnapshot() DashboardState {
 	a.mu.RLock()
 	cfg := cloneConfig(a.cfg)
 	statuses := make(map[string]ChannelStatus, len(a.statuses))
@@ -415,7 +415,7 @@ func (a *App) StateSnapshot() State {
 	if a.history != nil {
 		summary = a.history.Summary(time.Now(), 24*time.Hour)
 	}
-	return State{
+	return DashboardState{
 		Version:               Version,
 		Config:                cfg,
 		Statuses:              statuses,
@@ -473,11 +473,11 @@ func (a *App) TogglePause() (bool, error) {
 	}
 	a.wakeMonitor()
 	if paused {
-		a.addActivity("info", "Monitoring paused.")
+		a.addActivity(deliveryLevelInfo, "Monitoring paused.")
 	} else {
-		a.addActivity("info", "Monitoring resumed.")
+		a.addActivity(deliveryLevelInfo, "Monitoring resumed.")
 		if a.enableAutoCheck {
-			a.StartCheck()
+			_, _ = a.StartCheck()
 		}
 	}
 	return paused, nil

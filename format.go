@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// setStringIfNotEmpty copies value when it is non-empty and different.
+func setStringIfNotEmpty(target *string, value string) bool {
+	if value == "" || *target == value {
+		return false
+	}
+	*target = value
+	return true
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {

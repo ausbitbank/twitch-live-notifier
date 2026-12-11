@@ -396,7 +396,7 @@ func filepathBase(path string) string {
 }
 
 func findSHA256(sums map[string]string, name string) string {
-	if len(sums) == 0 || strings.TrimSpace(name) == "" {
+	if strings.TrimSpace(name) == "" {
 		return ""
 	}
 	if sum := sums[name]; sum != "" {
@@ -534,15 +534,13 @@ func assetPreferences(goos, goarch, mode string) []assetPreference {
 
 func assetArchMatches(name, goarch string) bool {
 	value := strings.ToLower(name)
-	hasARM := strings.Contains(value, "arm64") || strings.Contains(value, "aarch64")
+	hasARM := strings.Contains(value, "arm") || strings.Contains(value, "aarch64")
+	has32BitX86 := strings.Contains(value, "386") || strings.Contains(value, "i686")
 	switch strings.ToLower(goarch) {
 	case "arm64":
 		return hasARM
 	case "amd64", "x86_64":
-		if hasARM {
-			return false
-		}
-		return true
+		return !hasARM && !has32BitX86
 	default:
 		return true
 	}
@@ -575,8 +573,9 @@ func applyUpdateAssetStatus(status *UpdateStatus, target installTarget, asset up
 	status.InstallReason = target.Reason
 
 	if target.Mode == installModeGuided || target.Mode == installModeUnsupported {
-		status.InstallMode = target.Mode
-		status.InstallReason = firstNonEmpty(target.Reason, "This installation cannot update itself.")
+		if strings.TrimSpace(status.InstallReason) == "" {
+			status.InstallReason = "This installation cannot update itself."
+		}
 		if asset.URL != "" {
 			status.DownloadURL = asset.URL
 		}

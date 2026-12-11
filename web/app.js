@@ -2266,7 +2266,7 @@
               <form id="dashboard-token-form">
                 <label class="field">
                   <span class="field-label">Dashboard token</span>
-                  <input id="dashboard-token" class="input input-mono" type="password" placeholder="${state.dashboard_token_set ? "Enter a new token" : "At least 4 characters"}" autocomplete="new-password">
+                  <input id="dashboard-token" class="input input-mono" type="password" placeholder="${state.dashboard_token_set ? "Enter a new token" : "At least 12 characters"}" autocomplete="new-password">
                   <span class="field-hint">${state.dashboard_token_set ? "A token is required for API changes. Enter a new one to replace it." : "No token required. The dashboard stays on loopback by default."}</span>
                 </label>
                 <div class="settings-actions">

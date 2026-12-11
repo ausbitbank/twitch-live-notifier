@@ -493,6 +493,8 @@ func (a *App) deliveryHistoryLog() *deliveryLog {
 // is safe to call when history is not configured (for example in tests).
 func (a *App) recordDelivery(record DeliveryRecord) {
 	if log := a.deliveryHistoryLog(); log != nil {
-		_ = log.Add(record)
+		if err := log.Add(record); err != nil {
+			a.addActivity(deliveryLevelError, "Could not save delivery history: "+err.Error())
+		}
 	}
 }

@@ -56,7 +56,9 @@ func startDashboard(app *App, onQuit func(), listen string) (*dashboardServer, e
 		address := listen
 		if _, _, splitErr := net.SplitHostPort(address); splitErr != nil {
 			if port, portErr := strconv.Atoi(strings.TrimPrefix(address, ":")); portErr == nil {
-				address = fmt.Sprintf("127.0.0.1:%d", port)
+				// A bare port means every interface, which triggers the automatic
+				// dashboard token above when no token is configured.
+				address = fmt.Sprintf(":%d", port)
 			} else {
 				return nil, fmt.Errorf("invalid --listen address %q: use host:port, for example 127.0.0.1:8787 or 0.0.0.0:8787", listen)
 			}
@@ -86,7 +88,9 @@ func startDashboard(app *App, onQuit func(), listen string) (*dashboardServer, e
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
-		_ = server.Serve(listener)
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fmt.Fprintln(os.Stderr, "Dashboard server stopped:", err)
+		}
 	}()
 	return &dashboardServer{app: app, server: server, port: port, host: host}, nil
 }
@@ -96,7 +100,9 @@ func (s *dashboardServer) URL() string {
 }
 
 func (s *dashboardServer) Shutdown(ctx context.Context) {
-	_ = s.server.Shutdown(ctx)
+	if err := s.server.Shutdown(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "Dashboard shutdown:", err)
+	}
 }
 
 // runDashboardServer owns both dashboard launch modes: a headless --serve

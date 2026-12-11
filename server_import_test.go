@@ -51,8 +51,8 @@ func TestImportChannelsEndpoint(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", status, data)
 	}
 	var payload struct {
-		Result importResponse `json:"result"`
-		State  State          `json:"state"`
+		Result         importResponse `json:"result"`
+		DashboardState DashboardState `json:"state"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -60,10 +60,10 @@ func TestImportChannelsEndpoint(t *testing.T) {
 	if payload.Result.Added != 2 || payload.Result.Assigned != 2 || payload.Result.Total != 2 {
 		t.Fatalf("result = %+v", payload.Result)
 	}
-	if len(payload.State.Config.Channels) != 2 {
-		t.Fatalf("state channels = %d, want 2", len(payload.State.Config.Channels))
+	if len(payload.DashboardState.Config.Channels) != 2 {
+		t.Fatalf("state channels = %d, want 2", len(payload.DashboardState.Config.Channels))
 	}
-	for _, channel := range payload.State.Config.Channels {
+	for _, channel := range payload.DashboardState.Config.Channels {
 		if len(channel.Destinations) != 1 || channel.Destinations[0].WebhookID != webhook.ID {
 			t.Fatalf("%s destinations = %+v", channel.Login, channel.Destinations)
 		}
@@ -100,9 +100,9 @@ func TestBulkActionEndpoint(t *testing.T) {
 		t.Fatalf("assign status = %d, body = %s", status, data)
 	}
 	var assigned struct {
-		Updated int   `json:"updated"`
-		Removed int   `json:"removed"`
-		State   State `json:"state"`
+		Updated        int            `json:"updated"`
+		Removed        int            `json:"removed"`
+		DashboardState DashboardState `json:"state"`
 	}
 	if err := json.Unmarshal(data, &assigned); err != nil {
 		t.Fatalf("decode assign response: %v", err)
@@ -110,7 +110,7 @@ func TestBulkActionEndpoint(t *testing.T) {
 	if assigned.Updated != 2 || assigned.Removed != 0 {
 		t.Fatalf("assign response = %+v", assigned)
 	}
-	for _, channel := range assigned.State.Config.Channels {
+	for _, channel := range assigned.DashboardState.Config.Channels {
 		if channel.ID != "c1" && channel.ID != "c2" {
 			continue
 		}
@@ -125,8 +125,8 @@ func TestBulkActionEndpoint(t *testing.T) {
 		t.Fatalf("disable status = %d, body = %s", status, data)
 	}
 	var disabled struct {
-		Updated int   `json:"updated"`
-		State   State `json:"state"`
+		Updated        int            `json:"updated"`
+		DashboardState DashboardState `json:"state"`
 	}
 	if err := json.Unmarshal(data, &disabled); err != nil {
 		t.Fatalf("decode disable response: %v", err)
@@ -134,7 +134,7 @@ func TestBulkActionEndpoint(t *testing.T) {
 	if disabled.Updated != 2 {
 		t.Fatalf("disable updated = %d", disabled.Updated)
 	}
-	for _, channel := range disabled.State.Config.Channels {
+	for _, channel := range disabled.DashboardState.Config.Channels {
 		if channel.ID == "c1" || channel.ID == "c2" {
 			if channel.Enabled {
 				t.Fatalf("%s is still enabled", channel.ID)
@@ -148,13 +148,13 @@ func TestBulkActionEndpoint(t *testing.T) {
 		t.Fatalf("delete status = %d, body = %s", status, data)
 	}
 	var removed struct {
-		Removed int   `json:"removed"`
-		State   State `json:"state"`
+		Removed        int            `json:"removed"`
+		DashboardState DashboardState `json:"state"`
 	}
 	if err := json.Unmarshal(data, &removed); err != nil {
 		t.Fatalf("decode delete response: %v", err)
 	}
-	if removed.Removed != 1 || len(removed.State.Config.Channels) != 2 {
+	if removed.Removed != 1 || len(removed.DashboardState.Config.Channels) != 2 {
 		t.Fatalf("delete response = %+v", removed)
 	}
 

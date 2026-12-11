@@ -65,7 +65,7 @@ func TestTwitchBatchFetchBatchesAliases(t *testing.T) {
 	for index := range logins {
 		logins[index] = fmt.Sprintf("user%d", index)
 	}
-	results := fetchTwitchChannelsBatchContext(context.Background(), logins)
+	results := fetchTwitchChannelsBatch(context.Background(), logins)
 	if len(results) != 45 {
 		t.Fatalf("results = %d, want 45", len(results))
 	}
@@ -115,7 +115,7 @@ func TestTwitchBatchFetchPartialResults(t *testing.T) {
 	}))
 	setTwitchTestURL(t, server)
 
-	results := fetchTwitchChannelsBatchContext(context.Background(), []string{"alpha", "missing", "noname"})
+	results := fetchTwitchChannelsBatch(context.Background(), []string{"alpha", "missing", "noname"})
 	if results["alpha"].User == nil || results["alpha"].Err != nil {
 		t.Fatalf("alpha result = %+v", results["alpha"])
 	}
@@ -153,7 +153,7 @@ func TestTwitchBatchFetchRetriesRateLimit(t *testing.T) {
 	}))
 	setTwitchTestURL(t, server)
 
-	results := fetchTwitchChannelsBatchContext(context.Background(), []string{"alpha", "beta"})
+	results := fetchTwitchChannelsBatch(context.Background(), []string{"alpha", "beta"})
 	for _, login := range []string{"alpha", "beta"} {
 		if results[login].Err != nil || results[login].User == nil {
 			t.Fatalf("result for %s = %+v", login, results[login])
@@ -191,7 +191,7 @@ func TestTwitchBatchFetchFallsBackToSingles(t *testing.T) {
 	}))
 	setTwitchTestURL(t, server)
 
-	results := fetchTwitchChannelsBatchContext(context.Background(), []string{"alpha", "beta"})
+	results := fetchTwitchChannelsBatch(context.Background(), []string{"alpha", "beta"})
 	for _, login := range []string{"alpha", "beta"} {
 		if results[login].Err != nil || results[login].User == nil || results[login].User.Login != login {
 			t.Fatalf("result for %s = %+v", login, results[login])
@@ -211,7 +211,7 @@ func TestTwitchBatchFetchGlobalFailure(t *testing.T) {
 	}))
 	setTwitchTestURL(t, server)
 
-	results := fetchTwitchChannelsBatchContext(context.Background(), []string{"alpha", "beta"})
+	results := fetchTwitchChannelsBatch(context.Background(), []string{"alpha", "beta"})
 	for _, login := range []string{"alpha", "beta"} {
 		if results[login].Err == nil {
 			t.Fatalf("result for %s = %+v, want error", login, results[login])
@@ -230,7 +230,7 @@ func TestTwitchBatchFetchInvalidLoginMakesNoRequest(t *testing.T) {
 	}))
 	setTwitchTestURL(t, server)
 
-	results := fetchTwitchChannelsBatchContext(context.Background(), []string{"not a channel!"})
+	results := fetchTwitchChannelsBatch(context.Background(), []string{"not a channel!"})
 	if len(results) != 1 {
 		t.Fatalf("results = %d, want 1", len(results))
 	}

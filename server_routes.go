@@ -181,7 +181,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		count, err := app.SendSampleContext(ctx, r.PathValue("id"), request.WebhookIDs)
+		count, err := app.sendSampleContext(ctx, r.PathValue("id"), request.WebhookIDs)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
@@ -238,7 +238,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		if _, err := app.TestWebhookContext(ctx, r.PathValue("id")); err != nil {
+		if _, err := app.testWebhookContext(ctx, r.PathValue("id")); err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
@@ -260,7 +260,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		result, err := app.TestWebhookDraftContext(ctx, request.URL, request.Username, request.AvatarURL, request.ThreadID)
+		result, err := app.testWebhookDraftContext(ctx, request.URL, request.Username, request.AvatarURL, request.ThreadID)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
@@ -311,7 +311,11 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		started := app.StartCheck()
+		started, err := app.StartCheck()
+		if err != nil {
+			writeAPIError(w, http.StatusConflict, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"started": started})
 	})
 
@@ -331,11 +335,11 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		var request struct {
-			PollSeconds        int    `json:"poll_seconds"`
-			StartAtLogin       bool   `json:"start_at_login"`
-			Paused             bool   `json:"paused"`
-			Theme              string `json:"theme"`
-			DisableUpdateCheck bool   `json:"disable_update_check"`
+			PollSeconds        int   `json:"poll_seconds"`
+			StartAtLogin       bool  `json:"start_at_login"`
+			Paused             bool  `json:"paused"`
+			Theme              Theme `json:"theme"`
+			DisableUpdateCheck bool  `json:"disable_update_check"`
 		}
 		if !decodeJSON(w, r, &request) {
 			return
@@ -344,7 +348,7 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 			PollSeconds:        request.PollSeconds,
 			StartAtLogin:       request.StartAtLogin,
 			Paused:             request.Paused,
-			Theme:              Theme(request.Theme),
+			Theme:              request.Theme,
 			DisableUpdateCheck: request.DisableUpdateCheck,
 		}); err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)

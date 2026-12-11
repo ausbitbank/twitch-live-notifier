@@ -153,11 +153,8 @@ func normalizeThreadID(input string) (string, error) {
 func validateCleanupSettings(cleanup CleanupSettings) (CleanupSettings, error) {
 	normalized := normalizeCleanupSettings(cleanup)
 	rawMode := CleanupMode(strings.ToLower(strings.TrimSpace(string(cleanup.Mode))))
-	if rawMode != cleanupOff && rawMode != cleanupLegacyOff && rawMode != cleanupLegacyNone &&
-		rawMode != cleanupDelete && rawMode != cleanupEdit && rawMode != cleanupPost {
-		if rawMode != "" {
-			return CleanupSettings{}, errors.New("cleanup must be off, delete, edit, or post")
-		}
+	if rawMode != "" && !isCleanupMode(rawMode) {
+		return CleanupSettings{}, errors.New("cleanup must be off, delete, edit, or post")
 	}
 	if normalized.Mode == cleanupEdit || normalized.Mode == cleanupPost {
 		if normalized.Template == nil {

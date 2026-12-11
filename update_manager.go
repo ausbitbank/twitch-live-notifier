@@ -75,8 +75,9 @@ func (m *UpdateManager) IsActive() bool {
 	return m.active
 }
 
-// Start begins a download/install job. It returns errUpdateJobActive if any
-// job is already running.
+// Start begins a download/install job. It returns errUpdateJobActive when a
+// job is already running, or a descriptive error with an idle job when the
+// installation cannot self-update.
 func (m *UpdateManager) Start(restart bool) (UpdateJob, error) {
 	m.mu.Lock()
 	if m.active {

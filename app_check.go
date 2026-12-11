@@ -43,7 +43,7 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 		a.statuses[channel.ID] = status
 		a.mu.Unlock()
 		if previous.Error != err.Error() {
-			a.addActivity("error", fmt.Sprintf("Could not check %s: %v", channel.DisplayName, err))
+			a.addActivity(deliveryLevelError, fmt.Sprintf("Could not check %s: %v", channel.DisplayName, err))
 		}
 		return 0, err
 	}
@@ -73,9 +73,9 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 	a.mu.Unlock()
 
 	if status.Live && !previous.Live {
-		a.addActivity("success", fmt.Sprintf("%s is live on Twitch.", displayNameFor(user, channel.Login)))
+		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("%s is live on Twitch.", displayNameFor(user, channel.Login)))
 	} else if !status.Live && previous.Live {
-		a.addActivity("info", fmt.Sprintf("%s went offline.", displayNameFor(user, channel.Login)))
+		a.addActivity(deliveryLevelInfo, fmt.Sprintf("%s went offline.", displayNameFor(user, channel.Login)))
 	}
 
 	if !status.Live {
@@ -127,7 +127,7 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 		a.recordWebhookSuccess(webhook.ID)
 		a.markPosted(channel.ID, webhook.ID, info, result.MessageID, webhook.URL, webhook.ThreadID, now)
 		posted++
-		a.addActivity("success", fmt.Sprintf("Posted %q to %s.", info.Title, webhook.Label))
+		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("Posted %q to %s.", info.Title, webhook.Label))
 		record := deliveryRecordFor(channel, *webhook, info)
 		record.Kind = deliveryKindPosted
 		record.Level = deliveryLevelSuccess
@@ -217,20 +217,9 @@ func (a *App) cleanupLiveMessages(ctx context.Context, channel Channel, webhooks
 			a.recordDiscordFailure(channel, *webhook, cleanupInfo(record, fallback), cleanupFailure(mode, record.MessageID), err)
 		} else if mode != cleanupOff {
 			a.clearDestinationRateLimit(channel.ID, webhook.ID)
-			message := "Cleaned up the live message in " + webhook.Label + "."
-			verb := "cleaned up the live message"
-			switch mode {
-			case cleanupDelete:
-				message = "Deleted the live message in " + webhook.Label + "."
-				verb = "deleted the live message"
-			case cleanupEdit:
-				message = "Updated the live message in " + webhook.Label + "."
-				verb = "updated the live message"
-			case cleanupPost:
-				message = "Posted the ended message in " + webhook.Label + "."
-				verb = "posted the ended message"
-			}
-			a.addActivity("info", message)
+			copy := cleanupCopyFor(mode)
+			a.addActivity(deliveryLevelInfo, fmt.Sprintf(copy.doneMessage, webhook.Label))
+			verb := copy.doneVerb
 			delivery := deliveryRecordFor(channel, *webhook, cleanupInfo(record, fallback))
 			delivery.Kind = deliveryKindCleaned
 			delivery.Level = deliveryLevelSuccess
@@ -244,17 +233,28 @@ func (a *App) cleanupLiveMessages(ctx context.Context, channel Channel, webhooks
 	}
 }
 
-func cleanupVerb(mode CleanupMode) string {
+// cleanupCopy centralizes the user-facing wording for each cleanup mode.
+type cleanupCopy struct {
+	doneMessage string
+	doneVerb    string
+	failureVerb string
+}
+
+func cleanupCopyFor(mode CleanupMode) cleanupCopy {
 	switch mode {
 	case cleanupDelete:
-		return "delete"
+		return cleanupCopy{"Deleted the live message in %s.", "deleted the live message", "delete"}
 	case cleanupEdit:
-		return "update"
+		return cleanupCopy{"Updated the live message in %s.", "updated the live message", "update"}
 	case cleanupPost:
-		return "post the ended message for"
+		return cleanupCopy{"Posted the ended message in %s.", "posted the ended message", "post the ended message for"}
 	default:
-		return "clean up"
+		return cleanupCopy{"Cleaned up the live message in %s.", "cleaned up the live message", "clean up"}
 	}
+}
+
+func cleanupVerb(mode CleanupMode) string {
+	return cleanupCopyFor(mode).failureVerb
 }
 
 // applyCleanup returns whether the stored record can be forgotten. Transient
@@ -373,7 +373,7 @@ func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, desti
 	a.clearDestinationRateLimit(channelID, webhook.ID)
 	a.recordWebhookSuccess(webhook.ID)
 	a.markDestinationEdited(channelID, webhook.ID, now)
-	a.addActivity("info", fmt.Sprintf("Updated the live message in %s.", webhook.Label))
+	a.addActivity(deliveryLevelInfo, fmt.Sprintf("Updated the live message in %s.", webhook.Label))
 	delivery := deliveryRecordFor(channel, webhook, info)
 	delivery.Kind = deliveryKindEdited
 	delivery.Level = deliveryLevelSuccess
@@ -440,23 +440,10 @@ func (a *App) markLiveSnapshot(channelID, webhookID string, info StreamInfo) {
 		if record.StreamID != info.StreamID {
 			return
 		}
-		changed := false
-		if info.Title != "" && record.Title != info.Title {
-			record.Title = info.Title
-			changed = true
-		}
-		if info.Game != "" && record.Game != info.Game {
-			record.Game = info.Game
-			changed = true
-		}
-		if info.VODURL != "" && record.VODURL != info.VODURL {
-			record.VODURL = info.VODURL
-			changed = true
-		}
-		if started := formatOptionalTime(info.StartedAt); started != "" && record.StartedAt != started {
-			record.StartedAt = started
-			changed = true
-		}
+		changed := setStringIfNotEmpty(&record.Title, info.Title)
+		changed = setStringIfNotEmpty(&record.Game, info.Game) || changed
+		changed = setStringIfNotEmpty(&record.VODURL, info.VODURL) || changed
+		changed = setStringIfNotEmpty(&record.StartedAt, formatOptionalTime(info.StartedAt)) || changed
 		if changed {
 			_ = a.persistLocked()
 		}

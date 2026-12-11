@@ -524,8 +524,8 @@ func TestImportEndpoint(t *testing.T) {
 		t.Fatalf("status = %d", response.StatusCode)
 	}
 	var payload struct {
-		Result importResponse `json:"result"`
-		State  State          `json:"state"`
+		Result         importResponse `json:"result"`
+		DashboardState DashboardState `json:"state"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -536,8 +536,8 @@ func TestImportEndpoint(t *testing.T) {
 	if len(payload.Result.Failed) != 1 || payload.Result.Failed[0].Login != "missing" {
 		t.Errorf("failed = %+v", payload.Result.Failed)
 	}
-	if len(payload.State.Config.Channels) != 1 {
-		t.Errorf("state channels = %d, want 1", len(payload.State.Config.Channels))
+	if len(payload.DashboardState.Config.Channels) != 1 {
+		t.Errorf("state channels = %d, want 1", len(payload.DashboardState.Config.Channels))
 	}
 }
 

@@ -50,13 +50,13 @@ func (r twitchBatchResultSet) Lookup(login string) twitchBatchResult {
 	return twitchBatchResult{Login: login, Err: errTwitchChannelNotFound}
 }
 
-// fetchTwitchChannelsBatchContext resolves many logins with aliased GraphQL
+// fetchTwitchChannelsBatch resolves many logins with aliased GraphQL
 // queries. It returns a result per unique, normalized login. Invalid logins
 // get an error result without making a request. Missing users map to
 // errTwitchChannelNotFound. A terminal request failure is reported for every
 // login in the affected batch; a rejected batch shape falls back to the
 // single-channel path.
-func fetchTwitchChannelsBatchContext(ctx context.Context, logins []string) twitchBatchResultSet {
+func fetchTwitchChannelsBatch(ctx context.Context, logins []string) twitchBatchResultSet {
 	results := make(twitchBatchResultSet, len(logins))
 	normalized := make([]string, 0, len(logins))
 	seen := make(map[string]bool, len(logins))

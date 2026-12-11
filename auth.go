@@ -16,8 +16,8 @@ func hashDashboardToken(token string) string {
 
 func (a *App) SetDashboardToken(token string) error {
 	token = strings.TrimSpace(token)
-	if token != "" && len([]rune(token)) < 4 {
-		return errors.New("use at least four characters for the dashboard token")
+	if token != "" && len([]rune(token)) < 12 {
+		return errors.New("use at least 12 characters for the dashboard token")
 	}
 	err := a.mutateConfig(func(cfg *Config) error {
 		if token == "" {
@@ -31,9 +31,9 @@ func (a *App) SetDashboardToken(token string) error {
 		return err
 	}
 	if token == "" {
-		a.addActivity("info", "Dashboard token removed.")
+		a.addActivity(deliveryLevelInfo, "Dashboard token removed.")
 	} else {
-		a.addActivity("info", "Dashboard token enabled.")
+		a.addActivity(deliveryLevelInfo, "Dashboard token enabled.")
 	}
 	return nil
 }

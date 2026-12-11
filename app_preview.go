@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// TestWebhookContext posts a test message using the destination's saved URL,
+// testWebhookContext posts a test message using the destination's saved URL,
 // identity, and thread target.
-func (a *App) TestWebhookContext(ctx context.Context, id string) (discordPostResult, error) {
+func (a *App) testWebhookContext(ctx context.Context, id string) (discordPostResult, error) {
 	a.mu.RLock()
 	index := a.webhookIndexLocked(id)
 	if index < 0 {
@@ -26,7 +26,7 @@ func (a *App) TestWebhookContext(ctx context.Context, id string) (discordPostRes
 	result, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, payload, discordWebhookOptions{ThreadID: webhook.ThreadID})
 	if err != nil {
 		a.recordWebhookFailure(webhook.ID, err)
-		a.addActivity("error", fmt.Sprintf("Webhook test for %s failed: %v", webhook.Label, err))
+		a.addActivity(deliveryLevelError, fmt.Sprintf("Webhook test for %s failed: %v", webhook.Label, err))
 		a.recordDelivery(DeliveryRecord{
 			Kind:         deliveryKindError,
 			Level:        deliveryLevelError,
@@ -37,7 +37,7 @@ func (a *App) TestWebhookContext(ctx context.Context, id string) (discordPostRes
 		return discordPostResult{}, err
 	}
 	a.recordWebhookSuccess(webhook.ID)
-	a.addActivity("success", "Sent a test message to "+webhook.Label+".")
+	a.addActivity(deliveryLevelSuccess, "Sent a test message to "+webhook.Label+".")
 	a.recordDelivery(DeliveryRecord{
 		Kind:         deliveryKindPosted,
 		Level:        deliveryLevelSuccess,
@@ -50,10 +50,10 @@ func (a *App) TestWebhookContext(ctx context.Context, id string) (discordPostRes
 	return result, nil
 }
 
-// TestWebhookDraftContext posts a test using the values currently in the
+// testWebhookDraftContext posts a test using the values currently in the
 // destination editor. It validates the same URL, identity, and thread rules as
 // a saved destination but does not need the destination to exist yet.
-func (a *App) TestWebhookDraftContext(ctx context.Context, rawURL, username, avatarURL, threadID string) (discordPostResult, error) {
+func (a *App) testWebhookDraftContext(ctx context.Context, rawURL, username, avatarURL, threadID string) (discordPostResult, error) {
 	webhookURL, err := normalizeWebhookURL(rawURL)
 	if err != nil {
 		return discordPostResult{}, err
@@ -72,9 +72,9 @@ func (a *App) TestWebhookDraftContext(ctx context.Context, rawURL, username, ava
 	return postDiscordContextWithOptions(a.discordLimiter, ctx, webhookURL, payload, discordWebhookOptions{ThreadID: thread})
 }
 
-// SendSampleContext posts a clearly marked last-stream sample to the selected
+// sendSampleContext posts a clearly marked last-stream sample to the selected
 // destinations. The context bounds the Twitch lookup and Discord posts.
-func (a *App) SendSampleContext(ctx context.Context, channelID string, webhookIDs []string) (int, error) {
+func (a *App) sendSampleContext(ctx context.Context, channelID string, webhookIDs []string) (int, error) {
 	a.mu.RLock()
 	channelIndex := a.channelIndexLocked(channelID)
 	if channelIndex < 0 {
@@ -119,7 +119,7 @@ func (a *App) SendSampleContext(ctx context.Context, channelID string, webhookID
 		}
 		if _, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, buildPayloadForDestination(*webhook, destination, info, now, true), discordWebhookOptions{ThreadID: webhook.ThreadID}); err != nil {
 			a.recordWebhookFailure(webhook.ID, err)
-			a.addActivity("error", fmt.Sprintf("Sample post to %s failed: %v", webhook.Label, err))
+			a.addActivity(deliveryLevelError, fmt.Sprintf("Sample post to %s failed: %v", webhook.Label, err))
 			record := deliveryRecordFor(channel, *webhook, info)
 			record.Kind = deliveryKindError
 			record.Level = deliveryLevelError
@@ -129,7 +129,7 @@ func (a *App) SendSampleContext(ctx context.Context, channelID string, webhookID
 		}
 		a.recordWebhookSuccess(webhook.ID)
 		count++
-		a.addActivity("success", "Sent a last-stream sample to "+webhook.Label+".")
+		a.addActivity(deliveryLevelSuccess, "Sent a last-stream sample to "+webhook.Label+".")
 		record := deliveryRecordFor(channel, *webhook, info)
 		record.Kind = deliveryKindPosted
 		record.Level = deliveryLevelSuccess

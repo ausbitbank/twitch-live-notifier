@@ -16,7 +16,7 @@ RUN ldflags="-s -w -X main.defaultTwitchOAuthClientID=${TWITCH_LIVE_CLIENT_ID}";
     -ldflags "${ldflags}" \
     -o /out/TwitchLiveNotifier .
 
-FROM alpine:3.20
+FROM alpine:3.23
 ARG VERSION=dev
 
 LABEL org.opencontainers.image.title="Twitch Live to Discord" \
