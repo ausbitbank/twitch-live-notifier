@@ -1218,6 +1218,11 @@
 
   function renderStreamers() {
     syncStreamerSelection();
+    const previousMatrix = $("#view-streamers .matrix-scroll");
+    const preservedMatrixScroll = previousMatrix
+      ? { top: previousMatrix.scrollTop, left: previousMatrix.scrollLeft }
+      : null;
+    const preservedPageY = previousMatrix ? window.scrollY : null;
     const channels = state.config.channels || [];
     const statusOptions = STREAMER_STATUS_OPTIONS.map(([value, label]) => `<option value="${value}" ${streamerStatus === value ? "selected" : ""}>${escapeHTML(label)}</option>`).join("");
     const sortOptions = STREAMER_SORT_OPTIONS.map(([value, label]) => `<option value="${value}" ${streamerSort === value ? "selected" : ""}>${escapeHTML(label)}</option>`).join("");
@@ -1256,7 +1261,10 @@
       <div id="streamer-action-bar"></div>
       <div id="streamer-results"></div>
     </section>`;
-    renderStreamerResults();
+    renderStreamerResults(preservedMatrixScroll);
+    if (preservedPageY !== null) {
+      window.scrollTo(window.scrollX, preservedPageY);
+    }
   }
 
   function streamerEmptyState() {
@@ -1291,11 +1299,15 @@
       </div>`;
   }
 
-  function renderStreamerResults() {
+  function renderStreamerResults(preservedMatrixScroll = null) {
     const results = $("#streamer-results");
     if (!results) {
       return;
     }
+    const previousMatrix = preservedMatrixScroll ? null : results.querySelector(".matrix-scroll");
+    const matrixScroll = preservedMatrixScroll || (previousMatrix
+      ? { top: previousMatrix.scrollTop, left: previousMatrix.scrollLeft }
+      : null);
     syncStreamerSelection();
     const channels = state?.config?.channels || [];
     const webhooks = state?.config?.webhooks || [];
@@ -1317,6 +1329,13 @@
     }
     if (streamerView === "matrix") {
       results.innerHTML = renderRoutingMatrix(visible, webhooks);
+      if (matrixScroll) {
+        const matrix = results.querySelector(".matrix-scroll");
+        if (matrix) {
+          matrix.scrollTop = matrixScroll.top;
+          matrix.scrollLeft = matrixScroll.left;
+        }
+      }
       return;
     }
     results.innerHTML = visible.map((channel) => renderChannelCard(channel, webhooks)).join("");

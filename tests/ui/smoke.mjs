@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -59,7 +59,27 @@ async function main() {
       stdio: "inherit",
     });
 
+    const channels = Array.from({ length: 60 }, (_, index) => ({
+      id: `channel-${index}`,
+      login: `streamer${index}`,
+      display_name: `Streamer ${index}`,
+      enabled: true,
+      destinations: [{ webhook_id: "webhook-1" }],
+    }));
+    await writeFile(configPath, JSON.stringify({
+      version: 4,
+      channels,
+      webhooks: [{
+        id: "webhook-1",
+        label: "Discord",
+        url: "https://discord.com/api/webhooks/1234567890/abcdefghij",
+        enabled: true,
+      }],
+      settings: { poll_seconds: 120, paused: true, theme: "dark" },
+    }));
+
     server = spawn(executable, ["--serve", "--listen", `127.0.0.1:${port}`, "--config", configPath], {
+      env: { ...process.env, TWITCH_LIVE_DISABLE_KEYRING: "1" },
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -84,10 +104,18 @@ async function main() {
       "overview navigation is not marked as the current page",
     );
 
+    const initialMonitorLabel = (await page.locator("#monitor-toggle").textContent()).trim();
+    const toggledMonitorLabel = initialMonitorLabel === "Pause" ? "Resume" : "Pause";
     await page.locator("#monitor-toggle").click();
-    await page.waitForFunction(() => document.querySelector("#monitor-toggle")?.textContent === "Resume");
+    await page.waitForFunction(
+      (label) => document.querySelector("#monitor-toggle")?.textContent === label,
+      toggledMonitorLabel,
+    );
     await page.locator("#monitor-toggle").click();
-    await page.waitForFunction(() => document.querySelector("#monitor-toggle")?.textContent === "Pause");
+    await page.waitForFunction(
+      (label) => document.querySelector("#monitor-toggle")?.textContent === label,
+      initialMonitorLabel,
+    );
 
     await page.locator('[data-view="settings"]').click();
     const intervalOption = page.locator('#settings-interval option[value="30"]');
@@ -150,7 +178,23 @@ async function main() {
       "focus was not restored to the Add destination button",
     );
 
-    console.log("Dashboard UI smoke passed: shell, quick pause, 30-second interval, system theme, preset, dialog focus, unsaved guard, focus restore.");
+    await page.locator('[data-view="streamers"]').click();
+    await page.locator('[data-action="toggle-streamer-view"]').click();
+    const matrix = page.locator(".matrix-scroll");
+    await matrix.waitFor();
+    const scrollBefore = await matrix.evaluate((element) => {
+      element.scrollTop = Math.floor(element.scrollHeight / 2);
+      return element.scrollTop;
+    });
+    assert(scrollBefore > 0, "routing matrix did not scroll");
+    await page.waitForTimeout(5000);
+    const scrollAfter = await matrix.evaluate((element) => element.scrollTop);
+    assert(
+      Math.abs(scrollAfter - scrollBefore) <= 1,
+      "routing matrix scroll jumped from " + scrollBefore + " to " + scrollAfter,
+    );
+
+    console.log("Dashboard UI smoke passed: shell, quick pause, 30-second interval, system theme, preset, dialog focus, unsaved guard, focus restore, routing scroll retention.");
   } finally {
     if (browser) {
       await browser.close();
