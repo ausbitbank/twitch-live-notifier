@@ -414,7 +414,7 @@ func TestUpdateSettings(t *testing.T) {
 	if err := app.UpdateSettings(Settings{PollSeconds: 300, Theme: "light", Paused: true}); err != nil {
 		t.Fatalf("UpdateSettings returned error: %v", err)
 	}
-	state := app.DashboardState()
+	state := app.StateSnapshot()
 	if state.Config.Settings.PollSeconds != 300 || state.Config.Settings.Theme != "light" || !state.Config.Settings.Paused {
 		t.Fatalf("settings = %+v", state.Config.Settings)
 	}
@@ -531,10 +531,10 @@ func TestStartChannelCheck(t *testing.T) {
 		t.Fatalf("StartChannelCheck = %v, %v", started, err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for app.DashboardState().Checking && time.Now().Before(deadline) {
+	for app.StateSnapshot().Checking && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if app.DashboardState().Checking {
+	if app.StateSnapshot().Checking {
 		t.Fatal("channel check did not finish")
 	}
 	if capture.count() != 1 {
@@ -592,7 +592,7 @@ func TestFilteredStreamStillUpdatesStatus(t *testing.T) {
 	if summary.Posted != 0 || summary.Live != 1 || capture.count() != 0 {
 		t.Fatalf("summary = %+v, calls = %d", summary, capture.count())
 	}
-	status := app.DashboardState().Statuses[channel.ID]
+	status := app.StateSnapshot().Statuses[channel.ID]
 	if !status.Live || status.FilterReason == "" {
 		t.Fatalf("status = %+v", status)
 	}

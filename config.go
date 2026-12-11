@@ -326,6 +326,16 @@ func saveConfig(path string, cfg Config) error {
 	return nil
 }
 
+// newDashboardToken returns a high-entropy token for an automatically secured
+// non-loopback dashboard.
+func newDashboardToken() string {
+	var bytes [32]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return newID()
+	}
+	return hex.EncodeToString(bytes[:])
+}
+
 func newID() string {
 	var bytes [8]byte
 	if _, err := rand.Read(bytes[:]); err != nil {

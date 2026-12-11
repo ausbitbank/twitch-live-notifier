@@ -147,7 +147,7 @@ func (a *App) Start(ctx context.Context) {
 		select {
 		case <-time.After(1500 * time.Millisecond):
 			if !a.IsPaused() {
-				a.RequestCheck()
+				a.StartCheck()
 			}
 		case <-a.ctx.Done():
 		}
@@ -178,7 +178,7 @@ func (a *App) monitorLoop() {
 		case <-a.wake:
 		case <-time.After(a.pollInterval()):
 			if !a.IsPaused() {
-				a.RequestCheck()
+				a.StartCheck()
 			}
 		}
 	}
@@ -238,9 +238,9 @@ func (a *App) recordCheckResult(summary CheckSummary, err error) {
 	a.mu.Unlock()
 }
 
-// RequestCheck starts an asynchronous check. It returns false when the app has
+// StartCheck starts an asynchronous check. It returns false when the app has
 // not been started or another check is already running.
-func (a *App) RequestCheck() bool {
+func (a *App) StartCheck() bool {
 	a.mu.Lock()
 	if a.ctx == nil {
 		a.mu.Unlock()
@@ -385,8 +385,8 @@ func (a *App) ConfigSnapshot() Config {
 	return cloneConfig(a.cfg)
 }
 
-// DashboardState returns the read-only snapshot used by the dashboard API.
-func (a *App) DashboardState() State {
+// StateSnapshot returns the read-only snapshot used by the dashboard API.
+func (a *App) StateSnapshot() State {
 	a.mu.RLock()
 	cfg := cloneConfig(a.cfg)
 	statuses := make(map[string]ChannelStatus, len(a.statuses))
@@ -477,7 +477,7 @@ func (a *App) TogglePause() (bool, error) {
 	} else {
 		a.addActivity("info", "Monitoring resumed.")
 		if a.enableAutoCheck {
-			a.RequestCheck()
+			a.StartCheck()
 		}
 	}
 	return paused, nil

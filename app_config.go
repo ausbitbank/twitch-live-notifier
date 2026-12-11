@@ -29,7 +29,7 @@ func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
 	}
 	a.addActivity("info", "Updated filters for "+name+".")
 	if a.enableAutoCheck {
-		a.RequestCheck()
+		a.StartCheck()
 	}
 	return nil
 }
@@ -91,7 +91,7 @@ func (a *App) AddChannelContext(ctx context.Context, loginInput string) (Channel
 
 	a.addActivity("success", "Added "+channel.DisplayName+".")
 	if a.enableAutoCheck {
-		a.RequestCheck()
+		a.StartCheck()
 	}
 	return channel, nil
 }
@@ -133,7 +133,7 @@ func (a *App) SetChannelEnabled(id string, enabled bool) error {
 	}
 	a.addActivity("info", message)
 	if enabled && a.enableAutoCheck {
-		a.RequestCheck()
+		a.StartCheck()
 	}
 	return nil
 }
@@ -205,7 +205,7 @@ func (a *App) SetDestinations(channelID string, webhookIDs []string) error {
 	}
 	a.addActivity("info", "Updated destinations for "+name+".")
 	if added && a.enableAutoCheck {
-		a.RequestCheck()
+		a.StartCheck()
 	}
 	return nil
 }
@@ -371,7 +371,7 @@ func (a *App) UpdateWebhookInput(id string, input WebhookInput) (Webhook, error)
 	a.mu.Unlock()
 	a.addActivity("info", "Updated destination "+validated.Label+".")
 	if validated.Enabled && (!wasEnabled || urlChanged) && a.enableAutoCheck {
-		a.RequestCheck()
+		a.StartCheck()
 	}
 	return webhook, nil
 }

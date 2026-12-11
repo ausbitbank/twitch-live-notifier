@@ -26,7 +26,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("PUT /api/channels/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -62,7 +62,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("DELETE /api/channels/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -72,7 +72,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("POST /api/twitch/imports", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -112,7 +112,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.DashboardState()})
+		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.StateSnapshot()})
 	})
 	mux.HandleFunc("DELETE /api/twitch/imports/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -146,7 +146,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("PUT /api/channels/{id}/destinations/{webhookID}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -167,7 +167,7 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("POST /api/channels/{id}/sample", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -206,7 +206,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("PUT /api/webhooks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -220,7 +220,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("DELETE /api/webhooks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -230,7 +230,7 @@ func registerWebhookRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 	mux.HandleFunc("POST /api/webhooks/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -311,7 +311,7 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 		if !requireLocalJSON(w, r) {
 			return
 		}
-		started := app.RequestCheck()
+		started := app.StartCheck()
 		writeJSON(w, http.StatusOK, map[string]any{"started": started})
 	})
 
@@ -323,7 +323,7 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 
 	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -350,7 +350,7 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 
 }
@@ -404,7 +404,7 @@ func registerConfigRoutes(mux *http.ServeMux, app *App, onQuit func()) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 
 	mux.HandleFunc("PUT /api/dashboard-token", func(w http.ResponseWriter, r *http.Request) {
@@ -421,7 +421,7 @@ func registerConfigRoutes(mux *http.ServeMux, app *App, onQuit func()) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 
 	mux.HandleFunc("POST /api/open-data-folder", func(w http.ResponseWriter, r *http.Request) {

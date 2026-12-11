@@ -17,7 +17,7 @@ func newContractServer(t *testing.T) (*App, *httptest.Server) {
 	return app, server
 }
 
-func TestDashboardStateContract(t *testing.T) {
+func TestStateSnapshotContract(t *testing.T) {
 	_, server := newContractServer(t)
 	response, err := http.Get(server.URL + "/api/state")
 	if err != nil {
@@ -57,7 +57,7 @@ func TestSettingsContract(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", response.StatusCode)
 	}
-	state := app.DashboardState()
+	state := app.StateSnapshot()
 	if state.Config.Settings.PollSeconds != 300 || state.Config.Settings.Theme != "light" || !state.Config.Settings.Paused {
 		t.Fatalf("settings not applied: %+v", state.Config.Settings)
 	}

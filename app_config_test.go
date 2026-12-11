@@ -35,7 +35,7 @@ func TestRemoveChannelAndSetEnabled(t *testing.T) {
 	if len(app.ConfigSnapshot().Channels) != 0 {
 		t.Fatal("channel was not removed")
 	}
-	if _, ok := app.DashboardState().Statuses["c1"]; ok {
+	if _, ok := app.StateSnapshot().Statuses["c1"]; ok {
 		t.Fatal("status was not removed with the channel")
 	}
 }

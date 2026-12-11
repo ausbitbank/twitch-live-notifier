@@ -344,7 +344,7 @@ func (a *App) ImportTwitchFollows(id string, logins []string) (importResponse, e
 	if added > 0 {
 		a.addActivity("success", fmt.Sprintf("Imported %d streamer%s from Twitch.", added, pluralSuffix(added)))
 		if a.enableAutoCheck {
-			a.RequestCheck()
+			a.StartCheck()
 		}
 	}
 
@@ -524,7 +524,7 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 	if result.Added > 0 {
 		a.addActivity("success", fmt.Sprintf("Imported %d streamer%s from a list.", result.Added, pluralSuffix(result.Added)))
 		if a.enableAutoCheck {
-			a.RequestCheck()
+			a.StartCheck()
 		}
 	}
 	return result, nil

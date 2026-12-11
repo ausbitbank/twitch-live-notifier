@@ -395,7 +395,7 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			}
 		case idTrayCheck:
 			if t != nil {
-				t.app.RequestCheck()
+				t.app.StartCheck()
 			}
 		case idTrayPause:
 			if t != nil {

@@ -69,7 +69,12 @@ func startDashboard(app *App, onQuit func(), listen string) (*dashboardServer, e
 
 	tcpAddress := listener.Addr().(*net.TCPAddr)
 	if !tcpAddress.IP.IsLoopback() && !app.DashboardTokenRequired() {
-		fmt.Fprintln(os.Stderr, "Warning: the dashboard is listening on a non-loopback address without a token. Anyone who can reach it can change settings; set a dashboard token or restrict --listen.")
+		token := newDashboardToken()
+		if err := app.SetDashboardToken(token); err != nil {
+			return nil, fmt.Errorf("could not secure the non-loopback dashboard: %w", err)
+		}
+		fmt.Println("Dashboard token generated for this non-loopback listen address:", token)
+		fmt.Println("Enter it when the dashboard prompts, or set a token in Settings.")
 	}
 	port := tcpAddress.Port
 	host := tcpAddress.IP.String()
@@ -222,7 +227,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, app.DashboardState())
+		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

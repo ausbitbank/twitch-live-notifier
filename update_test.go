@@ -77,7 +77,7 @@ func TestCheckForUpdates(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("calls = %d", calls.Load())
 	}
-	stateUpdate := app.DashboardState().Update
+	stateUpdate := app.StateSnapshot().Update
 	if stateUpdate.LatestVersion != "9.9.9" || !stateUpdate.UpdateAvailable {
 		t.Fatalf("cached state update = %+v", stateUpdate)
 	}

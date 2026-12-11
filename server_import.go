@@ -43,6 +43,6 @@ func registerImportRoutes(mux *http.ServeMux, app *App) {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.DashboardState()})
+		writeJSON(w, http.StatusOK, map[string]any{"result": result, "state": app.StateSnapshot()})
 	})
 }

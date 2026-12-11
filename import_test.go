@@ -279,7 +279,7 @@ func TestTwitchImportSignInStates(t *testing.T) {
 func TestTwitchImportRequiresClientID(t *testing.T) {
 	t.Setenv(twitchOAuthClientIDEnv, "")
 	app := newTestApp(t)
-	if app.DashboardState().TwitchConnectEnabled {
+	if app.StateSnapshot().TwitchConnectEnabled {
 		t.Error("connect should be disabled without a client ID")
 	}
 	if _, err := app.StartTwitchImport(context.Background()); err == nil {
@@ -425,7 +425,7 @@ func TestImportChannelsParsesHTMLAndURLs(t *testing.T) {
 		t.Fatalf("order = %q, %q, %q", cfg.Channels[0].Login, cfg.Channels[1].Login, cfg.Channels[2].Login)
 	}
 	imported := 0
-	for _, activity := range app.DashboardState().Activity {
+	for _, activity := range app.StateSnapshot().Activity {
 		if strings.Contains(activity.Message, "Imported") {
 			imported++
 		}
