@@ -57,10 +57,10 @@ type DashboardState struct {
 }
 
 type CheckSummary struct {
-	Channels int
-	Live     int
-	Posted   int
-	Errors   int
+	Channels int `json:"channels"`
+	Live     int `json:"live"`
+	Posted   int `json:"posted"`
+	Errors   int `json:"errors"`
 }
 
 // defaultCheckTimeout prevents a huge live wave or a long rate-limit window
@@ -114,8 +114,9 @@ func NewApp(configPath string) (*App, error) {
 }
 
 // EnsureConfig writes the default config when no settings file exists yet.
-// Startup paths call it explicitly so constructing an App stays side-effect
-// free for read-only commands such as --doctor.
+// Startup paths call it explicitly so constructing an App does not write
+// config.json for read-only commands such as --doctor. Loading secrets can
+// still initialize the fallback key file on first use.
 func (a *App) EnsureConfig() error {
 	if _, err := os.Stat(a.configPath); err == nil {
 		return nil
@@ -265,8 +266,6 @@ func (a *App) recordCheckResult(summary CheckSummary, err error) {
 	a.mu.Unlock()
 }
 
-// StartCheck starts an asynchronous check. It returns an error when the app
-// has not been started or another check is already running.
 // triggerCheckBestEffort starts a check when auto-checks are enabled, ignoring
 // the normal "already running" and "not started" outcomes.
 func (a *App) triggerCheckBestEffort() {
@@ -278,6 +277,8 @@ func (a *App) triggerCheckBestEffort() {
 	}
 }
 
+// StartCheck starts an asynchronous check. It returns an error when the app
+// has not been started or another check is already running.
 func (a *App) StartCheck() error {
 	if err := a.beginCheck(); err != nil {
 		return err
@@ -396,7 +397,7 @@ func (a *App) addActivityLocked(level LogLevel, message string) {
 
 func (a *App) persistLocked() error {
 	if err := saveConfig(a.configPath, a.cfg); err != nil {
-		a.addActivityLocked("error", err.Error())
+		a.addActivityLocked(deliveryLevelError, err.Error())
 		return err
 	}
 	return nil
@@ -459,6 +460,8 @@ func (a *App) mutateState(fn func(cfg *Config, statuses map[string]ChannelStatus
 	return nil
 }
 
+// mutateConfig is the unconditional form of mutateState: it always commits
+// and persists when fn succeeds. Use mutateState when a no-op must be skipped.
 func (a *App) mutateConfig(fn func(cfg *Config) error) error {
 	return a.mutateState(func(cfg *Config, _ map[string]ChannelStatus) (bool, error) {
 		return true, fn(cfg)

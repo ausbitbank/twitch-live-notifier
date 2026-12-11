@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -107,6 +108,13 @@ func resetDashboardAuthFailures() {
 	dashboardAuthFailures.Unlock()
 }
 
+func authClientKey(remoteAddr string) string {
+	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		return host
+	}
+	return remoteAddr
+}
+
 func clearAuthFailures(client string) {
 	dashboardAuthFailures.Lock()
 	delete(dashboardAuthFailures.byClient, client)
@@ -121,17 +129,17 @@ func withDashboardAuth(app *App, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			now := time.Now()
-			if authBlocked(r.RemoteAddr, now) {
+			if authBlocked(authClientKey(r.RemoteAddr), now) {
 				w.Header().Set("Retry-After", "900")
 				writeAPIError(w, http.StatusTooManyRequests, errors.New("too many failed token attempts"))
 				return
 			}
 			if !app.dashboardTokenValid(r) {
-				recordAuthFailure(r.RemoteAddr, now)
+				recordAuthFailure(authClientKey(r.RemoteAddr), now)
 				writeAPIError(w, http.StatusUnauthorized, errors.New("dashboard token required"))
 				return
 			}
-			clearAuthFailures(r.RemoteAddr)
+			clearAuthFailures(authClientKey(r.RemoteAddr))
 		}
 		next.ServeHTTP(w, r)
 	})
