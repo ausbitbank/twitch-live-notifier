@@ -493,6 +493,16 @@ func (a *App) importDestinations(webhookIDs []string) ([]string, bool, error) {
 	return selected, false, nil
 }
 
+// ImportChannelsRequest is the HTTP boundary shape for imports. Merging the
+// structured login list with the pasted blob happens here, not in handlers.
+func (a *App) ImportChannelsRequest(ctx context.Context, request importChannelsRequest) (bulkAddResponse, error) {
+	raw := append([]string(nil), request.Logins...)
+	if strings.TrimSpace(request.Text) != "" {
+		raw = append(raw, request.Text)
+	}
+	return a.ImportChannels(ctx, raw, request.WebhookIDs)
+}
+
 // ImportChannels parses a pasted list or saved HTML, validates the logins in
 // batched GraphQL requests, and appends the new channels in one config write.
 func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []string) (bulkAddResponse, error) {
@@ -563,11 +573,7 @@ func (a *App) ImportChannels(ctx context.Context, raw []string, webhookIDs []str
 		added := 0
 		assigned := 0
 		for _, login := range pending {
-			outcome, ok := fetched[login]
-			if !ok {
-				result.Failed = append(result.Failed, bulkAddIssue{Login: login, Reason: errTwitchChannelNotFound.Error()})
-				continue
-			}
+			outcome := fetched.Lookup(login)
 			if outcome.Err != nil {
 				reason := outcome.Err.Error()
 				if errors.Is(outcome.Err, context.Canceled) || errors.Is(outcome.Err, context.DeadlineExceeded) {

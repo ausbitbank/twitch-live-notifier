@@ -35,14 +35,29 @@ type twitchBatchGQLResponse struct {
 	} `json:"errors"`
 }
 
+// twitchBatchResultSet is a total lookup over a batch fetch: missing or
+// invalid logins resolve to an error result instead of a zero value.
+type twitchBatchResultSet map[string]twitchBatchResult
+
+func (r twitchBatchResultSet) Lookup(login string) twitchBatchResult {
+	key := strings.ToLower(strings.TrimSpace(login))
+	if result, ok := r[key]; ok {
+		return result
+	}
+	if result, ok := r[login]; ok {
+		return result
+	}
+	return twitchBatchResult{Login: login, Err: errTwitchChannelNotFound}
+}
+
 // fetchTwitchChannelsBatchContext resolves many logins with aliased GraphQL
 // queries. It returns a result per unique, normalized login. Invalid logins
 // get an error result without making a request. Missing users map to
 // errTwitchChannelNotFound. A terminal request failure is reported for every
 // login in the affected batch; a rejected batch shape falls back to the
 // single-channel path.
-func fetchTwitchChannelsBatchContext(ctx context.Context, logins []string) map[string]twitchBatchResult {
-	results := make(map[string]twitchBatchResult, len(logins))
+func fetchTwitchChannelsBatchContext(ctx context.Context, logins []string) twitchBatchResultSet {
+	results := make(twitchBatchResultSet, len(logins))
 	normalized := make([]string, 0, len(logins))
 	seen := make(map[string]bool, len(logins))
 
@@ -125,7 +140,7 @@ func fetchTwitchBatchWithRetry(ctx context.Context, logins []string) map[string]
 		return retryAfter, attemptRetryable, attemptErr
 	})
 	if err == nil {
-		return twitchBatchResults(logins, users)
+		return buildTwitchBatchResultSet(logins, users)
 	}
 	if !retryable && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return fetchTwitchBatchSingles(ctx, logins)
@@ -179,7 +194,7 @@ func fetchTwitchBatchOnce(ctx context.Context, logins []string) (map[string]*twi
 	return parsed.Data, 0, false, nil
 }
 
-func twitchBatchResults(logins []string, data map[string]*twitchUser) map[string]twitchBatchResult {
+func buildTwitchBatchResultSet(logins []string, data map[string]*twitchUser) map[string]twitchBatchResult {
 	results := make(map[string]twitchBatchResult, len(logins))
 	for index, login := range logins {
 		user := data[batchAlias(index)]

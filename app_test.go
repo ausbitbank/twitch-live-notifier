@@ -581,7 +581,7 @@ func TestFilteredStreamStillUpdatesStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	if err := app.SetChannelFilters(channel.ID, Filters{ExcludeGames: []string{"Just Chatting"}}); err != nil {
+	if err := app.SetChannelFilters(channel.ID, StreamFilters{ExcludeGames: []string{"Just Chatting"}}); err != nil {
 		t.Fatalf("SetChannelFilters returned error: %v", err)
 	}
 
@@ -600,7 +600,7 @@ func TestFilteredStreamStillUpdatesStatus(t *testing.T) {
 		t.Fatalf("filtered stream recorded a last stream ID: %+v", cfg.Channels[0].Destinations[0])
 	}
 
-	if err := app.SetChannelFilters(channel.ID, Filters{}); err != nil {
+	if err := app.SetChannelFilters(channel.ID, StreamFilters{}); err != nil {
 		t.Fatalf("clearing filters returned error: %v", err)
 	}
 	summary, err = app.RunCheckNow(context.Background())

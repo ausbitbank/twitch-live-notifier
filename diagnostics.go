@@ -138,7 +138,7 @@ func buildDiagnostics(app *App, history *deliveryLog) Diagnostics {
 
 	var activityErr []string
 	for _, entry := range activity {
-		if strings.EqualFold(strings.TrimSpace(entry.Level), deliveryLevelError) && strings.TrimSpace(entry.Message) != "" {
+		if strings.EqualFold(strings.TrimSpace(string(entry.Level)), string(deliveryLevelError)) && strings.TrimSpace(entry.Message) != "" {
 			activityErr = append(activityErr, entry.Message)
 		}
 	}
@@ -146,7 +146,7 @@ func buildDiagnostics(app *App, history *deliveryLog) Diagnostics {
 	diagnostics.RecentHistory = sanitizedHistory(history, 20)
 	var historyErr []string
 	for _, record := range diagnostics.RecentHistory {
-		if strings.EqualFold(record.Level, deliveryLevelError) && record.Reason != "" {
+		if strings.EqualFold(string(record.Level), string(deliveryLevelError)) && record.Reason != "" {
 			historyErr = append(historyErr, record.Reason)
 		}
 	}

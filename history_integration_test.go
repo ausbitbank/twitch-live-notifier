@@ -54,7 +54,7 @@ func TestRunCheckNowRecordsFilterSkip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddChannel returned error: %v", err)
 	}
-	if err := app.SetChannelFilters(channel.ID, Filters{ExcludeGames: []string{"Just Chatting"}}); err != nil {
+	if err := app.SetChannelFilters(channel.ID, StreamFilters{ExcludeGames: []string{"Just Chatting"}}); err != nil {
 		t.Fatalf("SetChannelFilters returned error: %v", err)
 	}
 

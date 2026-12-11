@@ -151,19 +151,11 @@ func isPermanentDiscordError(err error) bool {
 	}
 }
 
-func postDiscord(webhookURL string, payload discordWebhookPayload) (discordPostResult, error) {
-	return postDiscordContext(context.Background(), webhookURL, payload)
-}
-
-func postDiscordContext(ctx context.Context, webhookURL string, payload discordWebhookPayload) (discordPostResult, error) {
-	return postDiscordContextWithOptions(ctx, webhookURL, payload, discordWebhookOptions{})
-}
-
 type discordWebhookOptions struct {
 	ThreadID string
 }
 
-func postDiscordContextWithOptions(ctx context.Context, webhookURL string, payload discordWebhookPayload, options discordWebhookOptions) (discordPostResult, error) {
+func postDiscordContextWithOptions(limiter *discordRateLimiter, ctx context.Context, webhookURL string, payload discordWebhookPayload, options discordWebhookOptions) (discordPostResult, error) {
 	u, err := discordURL(webhookURL, "")
 	if err != nil {
 		return discordPostResult{}, err
@@ -175,7 +167,7 @@ func postDiscordContextWithOptions(ctx context.Context, webhookURL string, paylo
 	}
 	u.RawQuery = query.Encode()
 
-	respBody, err := discordRequest(ctx, http.MethodPost, u.String(), payload)
+	respBody, err := discordRequest(limiter, ctx, http.MethodPost, u.String(), payload)
 	if err != nil {
 		return discordPostResult{}, err
 	}
@@ -185,7 +177,7 @@ func postDiscordContextWithOptions(ctx context.Context, webhookURL string, paylo
 // editDiscordContext edits an existing webhook message. The caller passes the
 // webhook URL that originally posted the message so a later destination URL
 // change cannot redirect the edit to a different channel.
-func editDiscordContext(ctx context.Context, webhookURL, messageID string, payload discordWebhookPayload, threadID string) (discordPostResult, error) {
+func editDiscordContext(limiter *discordRateLimiter, ctx context.Context, webhookURL, messageID string, payload discordWebhookPayload, threadID string) (discordPostResult, error) {
 	u, err := discordURL(webhookURL, messageID)
 	if err != nil {
 		return discordPostResult{}, err
@@ -196,14 +188,14 @@ func editDiscordContext(ctx context.Context, webhookURL, messageID string, paylo
 	}
 	u.RawQuery = query.Encode()
 
-	respBody, err := discordRequest(ctx, http.MethodPatch, u.String(), payload)
+	respBody, err := discordRequest(limiter, ctx, http.MethodPatch, u.String(), payload)
 	if err != nil {
 		return discordPostResult{}, err
 	}
 	return parseDiscordPostResult(respBody, messageID), nil
 }
 
-func deleteDiscordContext(ctx context.Context, webhookURL, messageID, threadID string) error {
+func deleteDiscordContext(limiter *discordRateLimiter, ctx context.Context, webhookURL, messageID, threadID string) error {
 	u, err := discordURL(webhookURL, messageID)
 	if err != nil {
 		return err
@@ -214,7 +206,7 @@ func deleteDiscordContext(ctx context.Context, webhookURL, messageID, threadID s
 	}
 	u.RawQuery = query.Encode()
 
-	_, err = discordRequest(ctx, http.MethodDelete, u.String(), nil)
+	_, err = discordRequest(limiter, ctx, http.MethodDelete, u.String(), nil)
 	return err
 }
 
@@ -232,7 +224,7 @@ func discordURL(webhookURL, messageID string) (*url.URL, error) {
 // discordRequest performs one logical Discord request with the retry policy:
 // 429 waits for the server-provided delay and retries once. Other errors are
 // surfaced immediately for the caller to classify.
-func discordRequest(ctx context.Context, method, rawURL string, payload any) ([]byte, error) {
+func discordRequest(limiter *discordRateLimiter, ctx context.Context, method, rawURL string, payload any) ([]byte, error) {
 	var body []byte
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
@@ -242,7 +234,7 @@ func discordRequest(ctx context.Context, method, rawURL string, payload any) ([]
 		body = encoded
 	}
 
-	if err := globalDiscordRateLimiter.wait(ctx, rawURL); err != nil {
+	if err := limiter.wait(ctx, rawURL); err != nil {
 		return nil, err
 	}
 
@@ -267,7 +259,7 @@ func discordRequest(ctx context.Context, method, rawURL string, payload any) ([]
 			return nil, fmt.Errorf("could not reach Discord: %s: %w", networkErrorText(err), err)
 		}
 
-		globalDiscordRateLimiter.observe(rawURL, resp.Header)
+		limiter.observe(rawURL, resp.Header)
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 		resp.Body.Close()
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -281,7 +273,7 @@ func discordRequest(ctx context.Context, method, rawURL string, payload any) ([]
 		}
 		lastErr = httpErr
 		if resp.StatusCode == http.StatusTooManyRequests {
-			globalDiscordRateLimiter.deferFor(rawURL, httpErr.RetryAfter)
+			limiter.deferFor(rawURL, httpErr.RetryAfter)
 		}
 		if resp.StatusCode != http.StatusTooManyRequests || attempt == discordMaxAttempts-1 {
 			return nil, httpErr

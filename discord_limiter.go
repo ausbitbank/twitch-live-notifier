@@ -23,10 +23,6 @@ func newDiscordRateLimiter() *discordRateLimiter {
 	return &discordRateLimiter{buckets: map[string]time.Time{}}
 }
 
-// globalDiscordRateLimiter is process-wide because Discord rate-limit buckets
-// are keyed by webhook URL and the app runs one monitor instance per process.
-var globalDiscordRateLimiter = newDiscordRateLimiter()
-
 func discordRateKey(rawURL string) string {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsed.Host == "" {

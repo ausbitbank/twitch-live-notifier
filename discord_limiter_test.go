@@ -148,5 +148,5 @@ func TestRateLimitHelpers(t *testing.T) {
 // resetDiscordRateLimiter exists only for tests, so production code cannot
 // silently replace live rate-limit state.
 func resetDiscordRateLimiter() {
-	globalDiscordRateLimiter = newDiscordRateLimiter()
+	testDiscordLimiter = newDiscordRateLimiter()
 }

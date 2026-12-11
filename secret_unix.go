@@ -23,29 +23,33 @@ func keyringDisabled() bool {
 	return value == "1" || strings.EqualFold(value, "true")
 }
 
-var keyringMasterOnce sync.Once
-var keyringMasterKey []byte
-var keyringMasterOK bool
+// keyringKeys caches successful keyring keys per config directory. Failures
+// are not cached so a later App can retry after the environment changes.
+var keyringKeys sync.Map
 
 func newPlatformSecretProtector(dir string) (secretProtector, error) {
 	if !keyringDisabled() {
-		keyringMasterOnce.Do(func() {
-			if key, ok := keyringLookupKey(); ok {
-				keyringMasterKey = key
-				keyringMasterOK = true
-				return
-			}
-			key, err := randomSecretKey()
-			if err == nil && keyringStoreKey(key) {
-				keyringMasterKey = key
-				keyringMasterOK = true
-			}
-		})
-		if keyringMasterOK {
-			return newAESGCMProtector(keyringMasterKey)
+		if key, ok := keyringMaster(dir); ok {
+			return newAESGCMProtector(key)
 		}
 	}
 	return newKeyFileProtector(dir)
+}
+
+func keyringMaster(dir string) ([]byte, bool) {
+	if cached, ok := keyringKeys.Load(dir); ok {
+		return cached.([]byte), true
+	}
+	if key, ok := keyringLookupKey(); ok {
+		keyringKeys.Store(dir, key)
+		return key, true
+	}
+	key, err := randomSecretKey()
+	if err == nil && keyringStoreKey(key) {
+		keyringKeys.Store(dir, key)
+		return key, true
+	}
+	return nil, false
 }
 
 func keyringLookupKey() ([]byte, bool) {

@@ -461,7 +461,7 @@ Features are in the latest release or on `main`.
 <details>
 <summary><strong>Architecture and runtime</strong></summary>
 
-- Go 1.22+ standard library; no Electron, Node, Python, or external runtime.
+- Go 1.25+ standard library; no Electron, Node, Python, or external runtime.
 - Embedded HTML/CSS/JS dashboard via `go:embed web`.
 - Native Win32 tray/message-box code for Windows.
 - Browser dashboard and JSON API on all platforms.
@@ -670,7 +670,7 @@ Save it as `~/Library/LaunchAgents/com.twitch-live-to-discord.plist`, then run
 <details>
 <summary><strong>Building and packaging</strong></summary>
 
-Requires Go 1.22 or newer.
+Requires Go 1.25 or newer.
 
 ```bash
 # Windows cross-compile

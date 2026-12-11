@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -37,13 +36,9 @@ func registerImportRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 
-		entries := append([]string(nil), request.Logins...)
-		if strings.TrimSpace(request.Text) != "" {
-			entries = append(entries, request.Text)
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
-		result, err := app.ImportChannels(ctx, entries, request.WebhookIDs)
+		result, err := app.ImportChannelsRequest(ctx, request)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return

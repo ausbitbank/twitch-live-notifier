@@ -383,7 +383,7 @@ func TestPostAndEditDiscordExposeChannelAndGuild(t *testing.T) {
 		t.Fatal("post result has no message URL")
 	}
 
-	edited, err := editDiscordContext(context.Background(), server.URL+"/api/webhooks/1/token", result.MessageID, discordWebhookPayload{Content: "updated"}, "")
+	edited, err := editDiscordContext(testDiscordLimiter, context.Background(), server.URL+"/api/webhooks/1/token", result.MessageID, discordWebhookPayload{Content: "updated"}, "")
 	if err != nil {
 		t.Fatalf("editDiscordContext: %v", err)
 	}

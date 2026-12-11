@@ -38,7 +38,7 @@ func registerWebhookInspectRoutes(mux *http.ServeMux, app *App) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
-		info, err := inspectDiscordWebhook(ctx, webhookURL)
+		info, err := inspectDiscordWebhook(app.discordLimiter, ctx, webhookURL)
 		if err != nil {
 			writeAPIError(w, http.StatusBadGateway, err)
 			return
@@ -47,8 +47,8 @@ func registerWebhookInspectRoutes(mux *http.ServeMux, app *App) {
 	})
 }
 
-func inspectDiscordWebhook(ctx context.Context, webhookURL string) (webhookInspectResponse, error) {
-	body, err := discordRequest(ctx, http.MethodGet, webhookURL, nil)
+func inspectDiscordWebhook(limiter *discordRateLimiter, ctx context.Context, webhookURL string) (webhookInspectResponse, error) {
+	body, err := discordRequest(limiter, ctx, http.MethodGet, webhookURL, nil)
 	if err != nil {
 		return webhookInspectResponse{}, err
 	}

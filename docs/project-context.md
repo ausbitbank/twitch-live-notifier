@@ -47,7 +47,7 @@ Core promises:
 
 ## Stack
 
-- **Go 1.22+**, standard library only.
+- **Go 1.25+**, standard library only.
 - Embedded HTML/CSS/JS dashboard via `go:embed web`.
 - Native Win32 tray/message box code for Windows.
 - Browser dashboard and HTTP API for all platforms.

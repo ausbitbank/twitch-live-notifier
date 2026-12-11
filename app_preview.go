@@ -23,7 +23,7 @@ func (a *App) TestWebhookContext(ctx context.Context, id string) (discordPostRes
 	payload := buildTestWebhookPayload(time.Now())
 	payload.Username = webhook.Username
 	payload.AvatarURL = webhook.AvatarURL
-	result, err := postDiscordContextWithOptions(ctx, webhook.URL, payload, discordWebhookOptions{ThreadID: webhook.ThreadID})
+	result, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, payload, discordWebhookOptions{ThreadID: webhook.ThreadID})
 	if err != nil {
 		a.recordWebhookFailure(webhook.ID, err)
 		a.addActivity("error", fmt.Sprintf("Webhook test for %s failed: %v", webhook.Label, err))
@@ -69,7 +69,7 @@ func (a *App) TestWebhookDraftContext(ctx context.Context, rawURL, username, ava
 	payload := buildTestWebhookPayload(time.Now())
 	payload.Username = name
 	payload.AvatarURL = avatar
-	return postDiscordContextWithOptions(ctx, webhookURL, payload, discordWebhookOptions{ThreadID: thread})
+	return postDiscordContextWithOptions(a.discordLimiter, ctx, webhookURL, payload, discordWebhookOptions{ThreadID: thread})
 }
 
 // SendSampleContext posts a clearly marked last-stream sample to the selected
@@ -117,7 +117,7 @@ func (a *App) SendSampleContext(ctx context.Context, channelID string, webhookID
 				break
 			}
 		}
-		if _, err := postDiscordContextWithOptions(ctx, webhook.URL, buildPayloadForDestination(*webhook, destination, info, now, true), discordWebhookOptions{ThreadID: webhook.ThreadID}); err != nil {
+		if _, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, buildPayloadForDestination(*webhook, destination, info, now, true), discordWebhookOptions{ThreadID: webhook.ThreadID}); err != nil {
 			a.recordWebhookFailure(webhook.ID, err)
 			a.addActivity("error", fmt.Sprintf("Sample post to %s failed: %v", webhook.Label, err))
 			record := deliveryRecordFor(channel, *webhook, info)

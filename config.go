@@ -28,16 +28,16 @@ type Channel struct {
 	DiscordID    string        `json:"discord_id,omitempty"`
 	Enabled      bool          `json:"enabled"`
 	Destinations []Destination `json:"destinations"`
-	Filters      Filters       `json:"filters"`
+	Filters      StreamFilters `json:"filters"`
 
 	LastAlertAt       string `json:"last_alert_at,omitempty"`
 	LastAlertDate     string `json:"last_alert_date,omitempty"`
 	LastAlertStreamID string `json:"last_alert_stream_id,omitempty"`
 }
 
-// Filters controls whether a live stream becomes a Discord alert. Rules are
+// StreamFilters controls whether a live stream becomes a Discord alert. Rules are
 // evaluated in the user's local timezone. Excludes always win over includes.
-type Filters struct {
+type StreamFilters struct {
 	IncludeGames     []string `json:"include_games,omitempty"`
 	ExcludeGames     []string `json:"exclude_games,omitempty"`
 	IncludeTitles    []string `json:"include_titles,omitempty"`
@@ -78,19 +78,24 @@ type LiveMessage struct {
 	LastEditedAt       string `json:"last_edited_at,omitempty"`
 }
 
+// CleanupMode is the stream-end action for a stored live message.
+type CleanupMode string
+
+const (
+	cleanupOff    CleanupMode = ""
+	cleanupDelete CleanupMode = "delete"
+	cleanupEdit   CleanupMode = "edit"
+	cleanupPost   CleanupMode = "post"
+)
+
 // CleanupSettings controls what happens to the stored live message when a
-// stream ends. Mode is one of "", "delete", "edit", or "post".
+// stream ends.
 type CleanupSettings struct {
-	Mode     string    `json:"mode,omitempty"`
-	Template *Template `json:"template,omitempty"`
+	Mode     CleanupMode `json:"mode,omitempty"`
+	Template *Template   `json:"template,omitempty"`
 }
 
 const (
-	cleanupOff    = ""
-	cleanupDelete = "delete"
-	cleanupEdit   = "edit"
-	cleanupPost   = "post"
-
 	minLiveUpdateSeconds = 60
 	maxLiveUpdateSeconds = 3600
 	maxWebhookButtons    = 5
@@ -151,11 +156,20 @@ type TemplateField struct {
 	Inline bool   `json:"inline,omitempty"`
 }
 
+// Theme is the dashboard appearance preference.
+type Theme string
+
+const (
+	themeDark   Theme = "dark"
+	themeLight  Theme = "light"
+	themeSystem Theme = "system"
+)
+
 type Settings struct {
 	PollSeconds        int    `json:"poll_seconds"`
 	StartAtLogin       bool   `json:"start_at_login"`
 	Paused             bool   `json:"paused"`
-	Theme              string `json:"theme"`
+	Theme              Theme  `json:"theme"`
 	DisableUpdateCheck bool   `json:"disable_update_check,omitempty"`
 	DashboardTokenHash string `json:"dashboard_token_hash,omitempty"`
 }
@@ -200,9 +214,9 @@ func defaultConfigPath() (string, error) {
 }
 
 type rawConfig struct {
-	Version  int       `json:"version"`
-	Channels []Channel `json:"channels"`
-	Webhooks []Webhook `json:"webhooks"`
+	// Embedding Config keeps every shared top-level field decode-compatible;
+	// Settings stays a pointer here so a missing settings block is detectable.
+	Config
 	Settings *Settings `json:"settings"`
 
 	// Version 1 fields.
@@ -230,11 +244,7 @@ func loadConfig(path string) (Config, error) {
 		return Config{}, errors.New("the settings file is not valid JSON")
 	}
 
-	cfg := Config{
-		Version:  raw.Version,
-		Channels: raw.Channels,
-		Webhooks: raw.Webhooks,
-	}
+	cfg := raw.Config
 	if raw.Settings != nil {
 		cfg.Settings = *raw.Settings
 	}

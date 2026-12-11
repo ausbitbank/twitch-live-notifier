@@ -26,6 +26,16 @@ const (
 	maxHistoryListLimit     = deliveryHistoryCap
 )
 
+// LogLevel is the shared info/success/error vocabulary used by activity and
+// delivery history entries.
+type LogLevel string
+
+const (
+	deliveryLevelInfo    LogLevel = "info"
+	deliveryLevelSuccess LogLevel = "success"
+	deliveryLevelError   LogLevel = "error"
+)
+
 // Delivery history kinds and levels mirror the values used by the dashboard.
 const (
 	deliveryKindPosted  = "posted"
@@ -33,31 +43,27 @@ const (
 	deliveryKindCleaned = "cleaned"
 	deliveryKindSkipped = "skipped"
 	deliveryKindError   = "error"
-
-	deliveryLevelInfo    = "info"
-	deliveryLevelSuccess = "success"
-	deliveryLevelError   = "error"
 )
 
 // DeliveryRecord is one auditable delivery outcome: a post, edit, cleanup,
 // filter/rate-limit skip, or failure. It intentionally carries no webhook URL
 // or token, only the non-secret destination label and internal IDs.
 type DeliveryRecord struct {
-	ID           string `json:"id"`
-	Time         string `json:"time"`
-	Kind         string `json:"kind"`
-	Level        string `json:"level"`
-	ChannelID    string `json:"channel_id,omitempty"`
-	ChannelLogin string `json:"channel_login,omitempty"`
-	ChannelName  string `json:"channel_name,omitempty"`
-	WebhookID    string `json:"webhook_id,omitempty"`
-	WebhookLabel string `json:"webhook_label,omitempty"`
-	StreamID     string `json:"stream_id,omitempty"`
-	Title        string `json:"title,omitempty"`
-	Game         string `json:"game,omitempty"`
-	MessageID    string `json:"message_id,omitempty"`
-	MessageURL   string `json:"message_url,omitempty"`
-	Reason       string `json:"reason,omitempty"`
+	ID           string   `json:"id"`
+	Time         string   `json:"time"`
+	Kind         string   `json:"kind"`
+	Level        LogLevel `json:"level"`
+	ChannelID    string   `json:"channel_id,omitempty"`
+	ChannelLogin string   `json:"channel_login,omitempty"`
+	ChannelName  string   `json:"channel_name,omitempty"`
+	WebhookID    string   `json:"webhook_id,omitempty"`
+	WebhookLabel string   `json:"webhook_label,omitempty"`
+	StreamID     string   `json:"stream_id,omitempty"`
+	Title        string   `json:"title,omitempty"`
+	Game         string   `json:"game,omitempty"`
+	MessageID    string   `json:"message_id,omitempty"`
+	MessageURL   string   `json:"message_url,omitempty"`
+	Reason       string   `json:"reason,omitempty"`
 }
 
 // DeliveryFilters narrows a history listing. Empty fields match everything.
@@ -205,7 +211,7 @@ func (l *deliveryLog) normalize(record DeliveryRecord) DeliveryRecord {
 		record.Time = parsed.UTC().Format(time.RFC3339)
 	}
 	record.Kind = strings.ToLower(strings.TrimSpace(record.Kind))
-	record.Level = strings.ToLower(strings.TrimSpace(record.Level))
+	record.Level = LogLevel(strings.ToLower(strings.TrimSpace(string(record.Level))))
 	record.ChannelID = strings.TrimSpace(record.ChannelID)
 	record.ChannelLogin = strings.TrimSpace(record.ChannelLogin)
 	record.ChannelName = strings.TrimSpace(record.ChannelName)
@@ -345,7 +351,7 @@ func HistoryCSV(records []DeliveryRecord) ([]byte, error) {
 		if err := writer.Write([]string{
 			csvSafe(record.Time),
 			csvSafe(record.Kind),
-			csvSafe(record.Level),
+			csvSafe(string(record.Level)),
 			csvSafe(record.ChannelName),
 			csvSafe(record.ChannelLogin),
 			csvSafe(record.WebhookLabel),
@@ -385,7 +391,7 @@ func (r DeliveryRecord) matches(filters DeliveryFilters) bool {
 	if kind := strings.ToLower(strings.TrimSpace(filters.Kind)); kind != "" && strings.ToLower(r.Kind) != kind {
 		return false
 	}
-	if level := strings.ToLower(strings.TrimSpace(filters.Level)); level != "" && strings.ToLower(r.Level) != level {
+	if level := strings.ToLower(strings.TrimSpace(filters.Level)); level != "" && strings.ToLower(string(r.Level)) != level {
 		return false
 	}
 	if channelID := strings.TrimSpace(filters.ChannelID); channelID != "" && r.ChannelID != channelID {
@@ -403,7 +409,7 @@ func (r DeliveryRecord) matches(filters DeliveryFilters) bool {
 			r.Game,
 			r.Reason,
 			r.Kind,
-			r.Level,
+			string(r.Level),
 		}, "\n"))
 		if !strings.Contains(haystack, query) {
 			return false

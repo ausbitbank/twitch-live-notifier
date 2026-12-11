@@ -19,12 +19,12 @@ func filterTestInfo() StreamInfo {
 	}
 }
 
-func filterTestChannel(filters Filters) Channel {
-	return Channel{ID: "channel1", DisplayName: "TestStreamer", Filters: normalizeFilters(filters)}
+func filterTestChannel(filters StreamFilters) Channel {
+	return Channel{ID: "channel1", DisplayName: "TestStreamer", Filters: normalizeStreamFilters(filters)}
 }
 
 func TestFilterExcludeWinsOverInclude(t *testing.T) {
-	channel := filterTestChannel(Filters{
+	channel := filterTestChannel(StreamFilters{
 		IncludeGames:  []string{"Just Chatting"},
 		ExcludeGames:  []string{"Just Chatting"},
 		IncludeTitles: []string{"hangout"},
@@ -39,33 +39,33 @@ func TestFilterExcludeWinsOverInclude(t *testing.T) {
 		t.Fatalf("reason = %q", reason)
 	}
 
-	channel.Filters = normalizeFilters(Filters{IncludeGames: []string{"Just Chatting"}, ExcludeGames: []string{"Nothing"}})
+	channel.Filters = normalizeStreamFilters(StreamFilters{IncludeGames: []string{"Just Chatting"}, ExcludeGames: []string{"Nothing"}})
 	if allowed, reason := evaluateFilters(channel, filterTestInfo(), now, time.UTC); !allowed {
 		t.Fatalf("included game was rejected: %s", reason)
 	}
 }
 
 func TestFilterIncludeLists(t *testing.T) {
-	channel := filterTestChannel(Filters{IncludeGames: []string{"Music"}})
+	channel := filterTestChannel(StreamFilters{IncludeGames: []string{"Music"}})
 	allowed, reason := evaluateFilters(channel, filterTestInfo(), time.Now(), time.UTC)
 	if allowed || !strings.Contains(reason, "include") {
 		t.Fatalf("allowed = %v, reason = %q", allowed, reason)
 	}
 
-	channel.Filters = normalizeFilters(Filters{IncludeTitles: []string{"karaoke"}})
+	channel.Filters = normalizeStreamFilters(StreamFilters{IncludeTitles: []string{"karaoke"}})
 	allowed, reason = evaluateFilters(channel, filterTestInfo(), time.Now(), time.UTC)
 	if allowed || !strings.Contains(reason, "included keyword") {
 		t.Fatalf("allowed = %v, reason = %q", allowed, reason)
 	}
 
-	channel.Filters = normalizeFilters(Filters{IncludeTitles: []string{"cozy"}})
+	channel.Filters = normalizeStreamFilters(StreamFilters{IncludeTitles: []string{"cozy"}})
 	if allowed, reason := evaluateFilters(channel, filterTestInfo(), time.Now(), time.UTC); !allowed {
 		t.Fatalf("matching title keyword was rejected: %s", reason)
 	}
 }
 
 func TestFilterMinimumViewers(t *testing.T) {
-	channel := filterTestChannel(Filters{MinViewers: 100})
+	channel := filterTestChannel(StreamFilters{MinViewers: 100})
 	allowed, reason := evaluateFilters(channel, filterTestInfo(), time.Now(), time.UTC)
 	if allowed || !strings.Contains(reason, "viewers") {
 		t.Fatalf("allowed = %v, reason = %q", allowed, reason)
@@ -80,7 +80,7 @@ func TestFilterMinimumViewers(t *testing.T) {
 func TestFilterAlertDelay(t *testing.T) {
 	info := filterTestInfo()
 	now := info.StartedAt.Add(2 * time.Minute)
-	channel := filterTestChannel(Filters{DelayMinutes: 5})
+	channel := filterTestChannel(StreamFilters{DelayMinutes: 5})
 	allowed, reason := evaluateFilters(channel, info, now, time.UTC)
 	if allowed || !strings.Contains(reason, "delay") {
 		t.Fatalf("allowed = %v, reason = %q", allowed, reason)
@@ -91,7 +91,7 @@ func TestFilterAlertDelay(t *testing.T) {
 }
 
 func TestFilterQuietHoursOvernight(t *testing.T) {
-	channel := filterTestChannel(Filters{QuietStart: "23:00", QuietEnd: "07:00"})
+	channel := filterTestChannel(StreamFilters{QuietStart: "23:00", QuietEnd: "07:00"})
 	location := time.FixedZone("Test", 2*60*60)
 	tests := []struct {
 		hour, minute int
@@ -115,7 +115,7 @@ func TestFilterQuietHoursOvernight(t *testing.T) {
 }
 
 func TestFilterQuietHoursSameDay(t *testing.T) {
-	channel := filterTestChannel(Filters{QuietStart: "09:00", QuietEnd: "17:00"})
+	channel := filterTestChannel(StreamFilters{QuietStart: "09:00", QuietEnd: "17:00"})
 	now := time.Date(2026, 11, 18, 10, 30, 0, 0, time.UTC)
 	if allowed, reason := evaluateFilters(channel, filterTestInfo(), now, time.UTC); allowed || !strings.Contains(reason, "quiet hours") {
 		t.Fatalf("allowed = %v, reason = %q", allowed, reason)
@@ -127,7 +127,7 @@ func TestFilterQuietHoursSameDay(t *testing.T) {
 }
 
 func TestFilterQuietHoursUseLocalTimezone(t *testing.T) {
-	channel := filterTestChannel(Filters{QuietStart: "09:00", QuietEnd: "17:00"})
+	channel := filterTestChannel(StreamFilters{QuietStart: "09:00", QuietEnd: "17:00"})
 	// 08:30 UTC is 10:30 in a +2 zone: quiet locally even though it is
 	// outside the window in UTC.
 	now := time.Date(2026, 11, 18, 8, 30, 0, 0, time.UTC)
@@ -142,7 +142,7 @@ func TestFilterQuietHoursUseLocalTimezone(t *testing.T) {
 }
 
 func TestFilterAllowedDays(t *testing.T) {
-	channel := filterTestChannel(Filters{AllowedDays: []int{1, 3}})
+	channel := filterTestChannel(StreamFilters{AllowedDays: []int{1, 3}})
 	wednesday := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC) // Wednesday
 	if allowed, reason := evaluateFilters(channel, filterTestInfo(), wednesday, time.UTC); !allowed {
 		t.Fatalf("allowed day was rejected: %s", reason)
@@ -156,7 +156,7 @@ func TestFilterAllowedDays(t *testing.T) {
 func TestFilterCooldownAndFirstStreamOfDay(t *testing.T) {
 	info := filterTestInfo()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	channel := filterTestChannel(Filters{CooldownMinutes: 60})
+	channel := filterTestChannel(StreamFilters{CooldownMinutes: 60})
 	channel.LastAlertAt = now.Add(-10 * time.Minute).Format(time.RFC3339)
 	channel.LastAlertStreamID = "old-stream"
 	if allowed, reason := evaluateFilters(channel, info, now, time.UTC); allowed || !strings.Contains(reason, "cooldown") {
@@ -167,7 +167,7 @@ func TestFilterCooldownAndFirstStreamOfDay(t *testing.T) {
 		t.Fatalf("same stream was blocked by cooldown: %s", reason)
 	}
 
-	channel.Filters = normalizeFilters(Filters{FirstStreamOfDay: true})
+	channel.Filters = normalizeStreamFilters(StreamFilters{FirstStreamOfDay: true})
 	channel.LastAlertStreamID = "old-stream"
 	channel.LastAlertDate = now.Format("2006-01-02")
 	if allowed, reason := evaluateFilters(channel, info, now, time.UTC); allowed || !strings.Contains(reason, "first stream") {
@@ -180,14 +180,14 @@ func TestFilterCooldownAndFirstStreamOfDay(t *testing.T) {
 }
 
 func TestFilterDefaultsAllow(t *testing.T) {
-	channel := filterTestChannel(Filters{})
+	channel := filterTestChannel(StreamFilters{})
 	if allowed, reason := evaluateFilters(channel, filterTestInfo(), time.Now(), time.UTC); !allowed {
 		t.Fatalf("empty filters rejected: %s", reason)
 	}
 }
 
 func TestValidateFilters(t *testing.T) {
-	valid, err := validateFilters(Filters{
+	valid, err := validateStreamFilters(StreamFilters{
 		IncludeGames:    []string{" Just Chatting ", "Just Chatting"},
 		QuietStart:      "23:00",
 		QuietEnd:        "07:00",
@@ -202,7 +202,7 @@ func TestValidateFilters(t *testing.T) {
 		t.Fatalf("normalized filters = %+v", valid)
 	}
 
-	for _, filters := range []Filters{
+	for _, filters := range []StreamFilters{
 		{QuietStart: "25:00", QuietEnd: "07:00"},
 		{QuietStart: "23:00", QuietEnd: "7:00"},
 		{MinViewers: -1},
@@ -210,7 +210,7 @@ func TestValidateFilters(t *testing.T) {
 		{DelayMinutes: -1},
 		{AllowedDays: []int{7}},
 	} {
-		if _, err := validateFilters(filters); err == nil {
+		if _, err := validateStreamFilters(filters); err == nil {
 			t.Errorf("validateFilters accepted %+v", filters)
 		}
 	}

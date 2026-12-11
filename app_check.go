@@ -9,13 +9,6 @@ import (
 	"time"
 )
 
-// checkChannel keeps the single-channel path used by manual checks and
-// existing tests. The scheduled monitor uses the batched runCheck path.
-func (a *App) checkChannel(ctx context.Context, channel Channel, webhooks []Webhook) (int, error) {
-	user, err := fetchTwitchChannelContext(ctx, channel.Login)
-	return a.checkChannelWithUser(ctx, channel, webhooks, user, err)
-}
-
 // deliveryRecordFor builds the shared, non-secret identity fields for a
 // delivery-history entry. Callers add the outcome-specific kind/level/reason.
 func deliveryRecordFor(channel Channel, webhook Webhook, info StreamInfo) DeliveryRecord {
@@ -35,7 +28,7 @@ func deliveryRecordFor(channel Channel, webhook Webhook, info StreamInfo) Delive
 	}
 }
 
-func (a *App) checkChannelWithUser(ctx context.Context, channel Channel, webhooks []Webhook, user *twitchUser, err error) (int, error) {
+func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks []Webhook, user *twitchUser, err error) (int, error) {
 	previous := a.statusFor(channel.ID)
 	now := time.Now()
 
@@ -124,7 +117,7 @@ func (a *App) checkChannelWithUser(ctx context.Context, channel Channel, webhook
 			continue
 		}
 
-		result, postErr := postDiscordContextWithOptions(ctx, webhook.URL, buildPayloadForDestination(*webhook, &destination, info, now, false), discordWebhookOptions{ThreadID: webhook.ThreadID})
+		result, postErr := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, buildPayloadForDestination(*webhook, &destination, info, now, false), discordWebhookOptions{ThreadID: webhook.ThreadID})
 		if postErr != nil {
 			a.recordWebhookFailure(webhook.ID, postErr)
 			record := deliveryRecordFor(channel, *webhook, info)
@@ -278,7 +271,7 @@ func (a *App) cleanupLiveMessages(ctx context.Context, channel Channel, webhooks
 	}
 }
 
-func cleanupVerb(mode string) string {
+func cleanupVerb(mode CleanupMode) string {
 	switch mode {
 	case cleanupDelete:
 		return "delete"
@@ -312,7 +305,7 @@ func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Des
 
 	switch cleanup.Mode {
 	case cleanupDelete:
-		if err := deleteDiscordContext(ctx, targetURL, record.MessageID, threadID); err != nil {
+		if err := deleteDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, threadID); err != nil {
 			return cleanupClearOnError(err), err
 		}
 		return true, nil
@@ -324,7 +317,7 @@ func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Des
 		payload := buildPayloadWithTemplate(webhook, template, info, now, false)
 		payload.Username = ""
 		payload.AvatarURL = ""
-		if _, err := editDiscordContext(ctx, targetURL, record.MessageID, payload, threadID); err != nil {
+		if _, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID); err != nil {
 			return cleanupClearOnError(err), err
 		}
 		return true, nil
@@ -334,7 +327,7 @@ func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Des
 			template = *cleanup.Template
 		}
 		payload := buildPayloadWithTemplate(webhook, template, info, now, false)
-		if _, err := postDiscordContextWithOptions(ctx, targetURL, payload, discordWebhookOptions{ThreadID: threadID}); err != nil {
+		if _, err := postDiscordContextWithOptions(a.discordLimiter, ctx, targetURL, payload, discordWebhookOptions{ThreadID: threadID}); err != nil {
 			return cleanupClearOnError(err), err
 		}
 		return true, nil
@@ -399,7 +392,7 @@ func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, desti
 	payload := buildPayloadForDestination(webhook, &destination, info, now, false)
 	payload.Username = ""
 	payload.AvatarURL = ""
-	result, err := editDiscordContext(ctx, targetURL, record.MessageID, payload, threadID)
+	result, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID)
 	if err != nil {
 		a.recordWebhookFailure(webhook.ID, err)
 		delivery := deliveryRecordFor(channel, webhook, info)

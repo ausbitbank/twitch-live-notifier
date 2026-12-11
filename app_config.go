@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-func (a *App) SetChannelFilters(id string, filters Filters) error {
-	validated, err := validateFilters(filters)
+func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
+	validated, err := validateStreamFilters(filters)
 	if err != nil {
 		return err
 	}

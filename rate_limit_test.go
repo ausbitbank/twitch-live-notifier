@@ -63,7 +63,7 @@ func TestRateLimitedDestinationDefersUntilWindowExpires(t *testing.T) {
 	app.mu.Lock()
 	app.cfg.Channels[0].Destinations[0].RetryUntil = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	app.mu.Unlock()
-	resetDiscordRateLimiter()
+	app.discordLimiter = newDiscordRateLimiter()
 
 	summary, err = app.RunCheckNow(context.Background())
 	if err != nil {

@@ -44,7 +44,7 @@ func defaultEndedTemplate() Template {
 }
 
 func normalizeCleanupSettings(cleanup CleanupSettings) CleanupSettings {
-	cleanup.Mode = strings.ToLower(strings.TrimSpace(cleanup.Mode))
+	cleanup.Mode = CleanupMode(strings.ToLower(strings.TrimSpace(string(cleanup.Mode))))
 	switch cleanup.Mode {
 	case cleanupDelete, cleanupEdit, cleanupPost:
 	case cleanupOff, "off", "none":
@@ -191,12 +191,12 @@ func normalizePollSeconds(seconds int) int {
 }
 
 // normalizeTheme maps unknown dashboard themes to the default.
-func normalizeTheme(theme string) string {
+func normalizeTheme(theme Theme) Theme {
 	switch theme {
-	case "light", "system":
+	case themeLight, themeSystem:
 		return theme
 	default:
-		return "dark"
+		return themeDark
 	}
 }
 
@@ -262,7 +262,7 @@ func normalizeConfig(cfg *Config) {
 				channel.DiscordID = ""
 			}
 		}
-		channel.Filters = normalizeFilters(channel.Filters)
+		channel.Filters = normalizeStreamFilters(channel.Filters)
 		seen := make(map[string]bool, len(channel.Destinations))
 		destinations := make([]Destination, 0, len(channel.Destinations))
 		for _, destination := range channel.Destinations {

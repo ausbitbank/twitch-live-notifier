@@ -31,7 +31,7 @@ type ChannelStatus struct {
 type Activity struct {
 	ID      string    `json:"id"`
 	Time    time.Time `json:"time"`
-	Level   string    `json:"level"`
+	Level   LogLevel  `json:"level"`
 	Message string    `json:"message"`
 }
 
@@ -82,6 +82,7 @@ type App struct {
 	updateStatus    UpdateStatus
 	updates         *UpdateManager
 	history         *deliveryLog
+	discordLimiter  *discordRateLimiter
 
 	twitchMu      sync.Mutex
 	twitchImports map[string]*twitchImportSession
@@ -104,6 +105,7 @@ func NewApp(configPath string) (*App, error) {
 	}
 	app.updates = NewUpdateManager(app)
 	app.history = newDeliveryLog(filepath.Dir(configPath))
+	app.discordLimiter = newDiscordRateLimiter()
 	return app, nil
 }
 
@@ -260,7 +262,11 @@ func (a *App) StartChannelCheck(id string) (bool, error) {
 	a.mu.Unlock()
 
 	a.spawnCheck(func(ctx context.Context) {
-		_, _ = a.checkChannel(ctx, channel, webhooks)
+		// Use the same batched fetch path as the scheduled monitor so manual
+		// and automatic checks cannot drift.
+		results := fetchTwitchChannelsBatchContext(ctx, []string{channel.Login})
+		result := results.Lookup(channel.Login)
+		_, _ = a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
 	})
 	return true, nil
 }
@@ -293,7 +299,7 @@ func (a *App) runCheck(ctx context.Context) (CheckSummary, error) {
 		logins = append(logins, channel.Login)
 	}
 
-	results := make(map[string]twitchBatchResult, len(logins))
+	var results twitchBatchResultSet
 	if len(logins) > 0 && ctx.Err() == nil {
 		results = fetchTwitchChannelsBatchContext(ctx, logins)
 	}
@@ -306,13 +312,8 @@ func (a *App) runCheck(ctx context.Context) (CheckSummary, error) {
 		default:
 		}
 
-		key := strings.ToLower(strings.TrimSpace(channel.Login))
-		result, ok := results[key]
-		if !ok {
-			// A missing batch entry is a per-channel failure, not a batch failure.
-			result = twitchBatchResult{Login: channel.Login, Err: errTwitchChannelNotFound}
-		}
-		posted, err := a.checkChannelWithUser(ctx, channel, webhooks, result.User, result.Err)
+		result := results.Lookup(channel.Login)
+		posted, err := a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
 		summary.Posted += posted
 		if err != nil {
 			summary.Errors++
@@ -480,7 +481,7 @@ func (a *App) wakeMonitor() {
 
 const maxActivityEntries = 100
 
-func (a *App) addActivity(level, message string) {
+func (a *App) addActivity(level LogLevel, message string) {
 	a.mu.Lock()
 	a.addActivityLocked(level, message)
 	a.mu.Unlock()
@@ -488,7 +489,7 @@ func (a *App) addActivity(level, message string) {
 
 // addActivityLocked appends an activity entry and enforces the bounded feed.
 // The caller must hold a.mu.
-func (a *App) addActivityLocked(level, message string) {
+func (a *App) addActivityLocked(level LogLevel, message string) {
 	a.activity = append(a.activity, Activity{ID: newID(), Time: time.Now(), Level: level, Message: message})
 	if len(a.activity) > maxActivityEntries {
 		a.activity = a.activity[len(a.activity)-maxActivityEntries:]

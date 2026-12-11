@@ -193,7 +193,7 @@ func TestPostDiscordThreadTargetAndCustomIdentity(t *testing.T) {
 		t.Fatalf("button URL = %q", built.Components[0].Components[0].URL)
 	}
 
-	if _, err := postDiscordContextWithOptions(context.Background(), server.URL+"/api/webhooks/1/token", built, discordWebhookOptions{ThreadID: "987654321012345678"}); err != nil {
+	if _, err := postDiscordContextWithOptions(testDiscordLimiter, context.Background(), server.URL+"/api/webhooks/1/token", built, discordWebhookOptions{ThreadID: "987654321012345678"}); err != nil {
 		t.Fatalf("postDiscordContextWithOptions returned error: %v", err)
 	}
 	if !strings.Contains(query, "thread_id=987654321012345678") || !strings.Contains(query, "wait=true") {
@@ -221,7 +221,7 @@ func TestEditAndDeleteDiscordMessageTargetStoredID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := editDiscordContext(context.Background(), server.URL+"/api/webhooks/1/token", "message123", discordWebhookPayload{Content: "updated"}, "987654321012345678")
+	result, err := editDiscordContext(testDiscordLimiter, context.Background(), server.URL+"/api/webhooks/1/token", "message123", discordWebhookPayload{Content: "updated"}, "987654321012345678")
 	if err != nil {
 		t.Fatalf("editDiscordContext returned error: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestEditAndDeleteDiscordMessageTargetStoredID(t *testing.T) {
 		t.Fatalf("result = %+v, payload = %+v", result, payload)
 	}
 
-	if err := deleteDiscordContext(context.Background(), server.URL+"/api/webhooks/1/token", "message123", ""); err != nil {
+	if err := deleteDiscordContext(testDiscordLimiter, context.Background(), server.URL+"/api/webhooks/1/token", "message123", ""); err != nil {
 		t.Fatalf("deleteDiscordContext returned error: %v", err)
 	}
 	if method != http.MethodDelete || path != "/api/webhooks/1/token/messages/message123" {
@@ -258,7 +258,7 @@ func TestEditDiscordRetries429(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, err := editDiscordContext(context.Background(), server.URL+"/api/webhooks/1/token", "message123", discordWebhookPayload{Content: "updated"}, ""); err != nil {
+	if _, err := editDiscordContext(testDiscordLimiter, context.Background(), server.URL+"/api/webhooks/1/token", "message123", discordWebhookPayload{Content: "updated"}, ""); err != nil {
 		t.Fatalf("editDiscordContext returned error: %v", err)
 	}
 	if calls.Load() != 2 {

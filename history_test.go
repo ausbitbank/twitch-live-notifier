@@ -179,7 +179,7 @@ func TestDeliveryLogFilters(t *testing.T) {
 	}{
 		{"kind", DeliveryFilters{Kind: deliveryKindPosted}, 1},
 		{"kind case-insensitive", DeliveryFilters{Kind: "POSTED"}, 1},
-		{"level", DeliveryFilters{Level: deliveryLevelError}, 1},
+		{"level", DeliveryFilters{Level: string(deliveryLevelError)}, 1},
 		{"channel", DeliveryFilters{ChannelID: "a"}, 2},
 		{"destination ID", DeliveryFilters{WebhookID: "w1"}, 2},
 		{"missing destination ID", DeliveryFilters{WebhookID: "w3"}, 0},

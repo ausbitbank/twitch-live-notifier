@@ -101,7 +101,7 @@ func TestConfigRoundTrip(t *testing.T) {
 				LastPostedAt: "2026-11-15T06:00:00Z",
 				RetryUntil:   time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 			}},
-			Filters: Filters{
+			Filters: StreamFilters{
 				IncludeGames:    []string{"Just Chatting"},
 				ExcludeTitles:   []string{"spoilers"},
 				MinViewers:      10,

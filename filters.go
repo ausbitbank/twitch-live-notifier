@@ -14,7 +14,7 @@ const (
 	maxFilterViewers    = 10_000_000
 )
 
-func normalizeFilters(filters Filters) Filters {
+func normalizeStreamFilters(filters StreamFilters) StreamFilters {
 	filters.IncludeGames = normalizeRuleList(filters.IncludeGames)
 	filters.ExcludeGames = normalizeRuleList(filters.ExcludeGames)
 	filters.IncludeTitles = normalizeRuleList(filters.IncludeTitles)
@@ -50,40 +50,40 @@ func normalizeFilters(filters Filters) Filters {
 	return filters
 }
 
-func validateFilters(filters Filters) (Filters, error) {
+func validateStreamFilters(filters StreamFilters) (StreamFilters, error) {
 	if filters.MinViewers < 0 || filters.MinViewers > maxFilterViewers {
-		return Filters{}, fmt.Errorf("minimum viewers must be between 0 and %d", maxFilterViewers)
+		return StreamFilters{}, fmt.Errorf("minimum viewers must be between 0 and %d", maxFilterViewers)
 	}
 	if filters.CooldownMinutes < 0 || filters.CooldownMinutes > maxFilterMinutes {
-		return Filters{}, fmt.Errorf("cooldown must be between 0 and %d minutes", maxFilterMinutes)
+		return StreamFilters{}, fmt.Errorf("cooldown must be between 0 and %d minutes", maxFilterMinutes)
 	}
 	if filters.DelayMinutes < 0 || filters.DelayMinutes > maxFilterMinutes {
-		return Filters{}, fmt.Errorf("alert delay must be between 0 and %d minutes", maxFilterMinutes)
+		return StreamFilters{}, fmt.Errorf("alert delay must be between 0 and %d minutes", maxFilterMinutes)
 	}
 	for _, list := range [][]string{filters.IncludeGames, filters.ExcludeGames, filters.IncludeTitles, filters.ExcludeTitles} {
 		if len(list) > maxFilterRules {
-			return Filters{}, fmt.Errorf("use at most %d rules per filter list", maxFilterRules)
+			return StreamFilters{}, fmt.Errorf("use at most %d rules per filter list", maxFilterRules)
 		}
 		for _, rule := range list {
 			if len(rule) > maxFilterRuleLength {
-				return Filters{}, fmt.Errorf("filter rules must be %d characters or fewer", maxFilterRuleLength)
+				return StreamFilters{}, fmt.Errorf("filter rules must be %d characters or fewer", maxFilterRuleLength)
 			}
 		}
 	}
 	if filters.QuietStart != "" || filters.QuietEnd != "" {
 		if _, _, ok := parseClock(filters.QuietStart); !ok {
-			return Filters{}, fmt.Errorf("quiet hours start must be a time like 23:00")
+			return StreamFilters{}, fmt.Errorf("quiet hours start must be a time like 23:00")
 		}
 		if _, _, ok := parseClock(filters.QuietEnd); !ok {
-			return Filters{}, fmt.Errorf("quiet hours end must be a time like 07:00")
+			return StreamFilters{}, fmt.Errorf("quiet hours end must be a time like 07:00")
 		}
 	}
 	for _, day := range filters.AllowedDays {
 		if day < 0 || day > 6 {
-			return Filters{}, fmt.Errorf("allowed days must use 0 (Sunday) through 6 (Saturday)")
+			return StreamFilters{}, fmt.Errorf("allowed days must use 0 (Sunday) through 6 (Saturday)")
 		}
 	}
-	normalized := normalizeFilters(filters)
+	normalized := normalizeStreamFilters(filters)
 	if normalized.QuietStart == normalized.QuietEnd && normalized.QuietStart != "" {
 		// A zero-length window is confusing; treat it as disabled.
 		normalized.QuietStart = ""
@@ -231,7 +231,7 @@ func evaluateFilters(channel Channel, info StreamInfo, now time.Time, loc *time.
 	return true, ""
 }
 
-func quietHoursReason(localNow time.Time, filters Filters) string {
+func quietHoursReason(localNow time.Time, filters StreamFilters) string {
 	startHour, startMinute, startOK := parseClock(filters.QuietStart)
 	endHour, endMinute, endOK := parseClock(filters.QuietEnd)
 	if !startOK || !endOK {
