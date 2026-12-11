@@ -35,20 +35,20 @@ func (a *App) mutateChannelDestination(channelID, webhookID string, fn func(*Cha
 }
 
 // mutateDestination is the destination-only form of mutateChannelDestination.
-func (a *App) mutateDestination(channelID, webhookID string, fn func(*Destination)) bool {
+func (a *App) mutateDestination(channelID, webhookID string, fn func(*Destination) bool) bool {
 	return a.mutateChannelDestination(channelID, webhookID, func(_ *Channel, destination *Destination) bool {
-		fn(destination)
-		return true
+		return fn(destination)
 	})
 }
 
 func (a *App) markDestinationEdited(channelID, webhookID string, now time.Time) {
-	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) bool {
 		if destination.LiveMessage == nil {
-			return
+			return false
 		}
 		destination.LiveMessage.LastEditedAt = now.UTC().Format(time.RFC3339)
 		destination.RetryUntil = ""
+		return true
 	})
 }
 
@@ -86,20 +86,29 @@ func (a *App) markDestinationRateLimited(channelID, webhookID string, delay time
 	if delay > discordMaxDefer {
 		delay = discordMaxDefer
 	}
-	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) bool {
 		destination.RetryUntil = time.Now().Add(delay).UTC().Format(time.RFC3339)
+		return true
 	})
 }
 
 func (a *App) clearDestinationRateLimit(channelID, webhookID string) {
-	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) bool {
+		if destination.RetryUntil == "" {
+			return false
+		}
 		destination.RetryUntil = ""
+		return true
 	})
 }
 
 func (a *App) clearLiveMessage(channelID, webhookID string) {
-	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
+	a.mutateDestination(channelID, webhookID, func(destination *Destination) bool {
+		if destination.LiveMessage == nil {
+			return false
+		}
 		destination.LiveMessage = nil
+		return true
 	})
 }
 

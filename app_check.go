@@ -268,6 +268,15 @@ func cleanupVerb(mode CleanupMode) string {
 	return cleanupCopyFor(mode).failureVerb
 }
 
+// cleanupPayload resolves the cleanup template once for edit/post modes.
+func cleanupPayload(webhook Webhook, destination Destination, cleanup CleanupSettings, info StreamInfo, now time.Time) discordWebhookPayload {
+	template := routeTemplateFor(webhook, &destination)
+	if cleanup.Template != nil {
+		template = *cleanup.Template
+	}
+	return buildPayloadWithTemplate(webhook, template, info, now, false)
+}
+
 // applyCleanup returns whether the stored record can be forgotten. Transient
 // failures keep it for the next check; permanent credential/target failures
 // drop it so the app does not hammer Discord.
@@ -294,11 +303,7 @@ func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Des
 		}
 		return true, nil
 	case cleanupEdit:
-		template := routeTemplateFor(webhook, &destination)
-		if cleanup.Template != nil {
-			template = *cleanup.Template
-		}
-		payload := buildPayloadWithTemplate(webhook, template, info, now, false)
+		payload := cleanupPayload(webhook, destination, cleanup, info, now)
 		payload.Username = ""
 		payload.AvatarURL = ""
 		if _, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID); err != nil {
@@ -306,11 +311,7 @@ func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Des
 		}
 		return true, nil
 	case cleanupPost:
-		template := routeTemplateFor(webhook, &destination)
-		if cleanup.Template != nil {
-			template = *cleanup.Template
-		}
-		payload := buildPayloadWithTemplate(webhook, template, info, now, false)
+		payload := cleanupPayload(webhook, destination, cleanup, info, now)
 		if _, err := postDiscordContextWithOptions(a.discordLimiter, ctx, targetURL, payload, discordWebhookOptions{ThreadID: threadID}); err != nil {
 			return cleanupClearOnError(err), err
 		}

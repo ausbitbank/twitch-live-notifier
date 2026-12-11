@@ -246,11 +246,11 @@ func (a *App) spawnCheck(run func(context.Context) (CheckSummary, error)) {
 		return
 	}
 	go func() {
+		defer a.finishCheck()
 		ctx, cancel := context.WithTimeout(parent, defaultCheckTimeout)
 		defer cancel()
 		summary, err := run(ctx)
 		a.recordCheckResult(summary, err)
-		a.finishCheck()
 	}()
 }
 
