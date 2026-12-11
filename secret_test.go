@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	secretstore "twitch-live-notifier/internal/secret"
@@ -51,8 +52,12 @@ func TestSecretStoreRoundTripAndCiphertext(t *testing.T) {
 	if got != plaintext {
 		t.Fatalf("Get = %q", got)
 	}
-	if reopened.Description() != "aes-gcm" {
-		t.Fatalf("protector = %q", reopened.Description())
+	expectedProtector := "aes-gcm"
+	if runtime.GOOS == "windows" {
+		expectedProtector = "dpapi"
+	}
+	if reopened.Description() != expectedProtector {
+		t.Fatalf("protector = %q, want %q", reopened.Description(), expectedProtector)
 	}
 }
 
