@@ -125,7 +125,7 @@ func (a *App) deliverToDestinations(ctx context.Context, channel Channel, webhoo
 	var postErrors destinationErrors
 	for _, destination := range channel.Destinations {
 		webhook := findWebhook(webhooks, destination.WebhookID)
-		if webhook == nil || !a.webhookAvailable(webhook.ID) {
+		if webhook == nil || !webhook.Enabled || webhook.Invalid {
 			continue
 		}
 		if destinationRateLimited(destination, time.Now()) {

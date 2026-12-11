@@ -11,7 +11,8 @@ import (
 
 // mutateChannelDestination finds one destination under the write lock, applies
 // fn to the owning channel and destination, and persists once when fn reports
-// a change. It reports whether the destination existed and changed.
+// a change. It reports whether the destination existed and changed. Persistence
+// failures are always recorded in the activity feed by persistLocked.
 func (a *App) mutateChannelDestination(channelID, webhookID string, fn func(*Channel, *Destination) bool) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -100,17 +101,6 @@ func (a *App) clearLiveMessage(channelID, webhookID string) {
 	a.mutateDestination(channelID, webhookID, func(destination *Destination) {
 		destination.LiveMessage = nil
 	})
-}
-
-func (a *App) webhookAvailable(id string) bool {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	index := a.webhookIndexLocked(id)
-	if index < 0 {
-		return false
-	}
-	webhook := a.cfg.Webhooks[index]
-	return webhook.Enabled && !webhook.Invalid
 }
 
 func (a *App) recordWebhookSuccess(id string) {

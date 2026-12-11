@@ -44,9 +44,7 @@ func (a *App) TogglePause() (bool, error) {
 		a.addActivity(deliveryLevelInfo, "Monitoring paused.")
 	} else {
 		a.addActivity(deliveryLevelInfo, "Monitoring resumed.")
-		if a.enableAutoCheck {
-			_ = a.StartCheck()
-		}
+		a.triggerCheckBestEffort()
 	}
 	return paused, nil
 }

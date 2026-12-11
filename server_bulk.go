@@ -58,7 +58,7 @@ func registerBulkRoutes(mux *http.ServeMux, app *App) {
 func (a *App) BulkChannelAction(action BulkAction, channelIDs []string, webhookIDs []string) (bulkActionResponse, error) {
 	action = BulkAction(strings.ToLower(strings.TrimSpace(string(action))))
 	switch action {
-	case "enable", "disable", "delete", "assign", "unassign":
+	case bulkActionEnable, bulkActionDisable, bulkActionDelete, bulkActionAssign, bulkActionUnassign:
 	default:
 		return bulkActionResponse{}, errors.New("action must be enable, disable, delete, assign, or unassign")
 	}
@@ -174,23 +174,23 @@ func (a *App) BulkChannelAction(action BulkAction, channelIDs []string, webhookI
 	}
 
 	a.addActivity(deliveryLevelInfo, bulkActionMessage(action, response.Updated, response.Removed, len(assignedWebhooks)))
-	if a.enableAutoCheck && (action == bulkActionEnable || action == bulkActionAssign) {
-		a.StartCheck()
+	if action == bulkActionEnable || action == bulkActionAssign {
+		a.triggerCheckBestEffort()
 	}
 	return response, nil
 }
 
 func bulkActionMessage(action BulkAction, updated, removed, destinations int) string {
 	switch action {
-	case "enable":
+	case bulkActionEnable:
 		return fmt.Sprintf("Enabled %d streamer%s.", updated, pluralSuffix(updated))
-	case "disable":
+	case bulkActionDisable:
 		return fmt.Sprintf("Disabled %d streamer%s.", updated, pluralSuffix(updated))
 	case bulkActionDelete:
 		return fmt.Sprintf("Removed %d streamer%s.", removed, pluralSuffix(removed))
-	case "assign":
+	case bulkActionAssign:
 		return fmt.Sprintf("Assigned %d streamer%s to %d destination%s.", updated, pluralSuffix(updated), destinations, pluralSuffix(destinations))
-	case "unassign":
+	case bulkActionUnassign:
 		return fmt.Sprintf("Unassigned %d streamer%s from %d destination%s.", updated, pluralSuffix(updated), destinations, pluralSuffix(destinations))
 	}
 	return "Updated streamers."

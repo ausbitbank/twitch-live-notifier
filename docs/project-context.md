@@ -76,7 +76,8 @@ Core promises:
 | `secret_config.go` | Resolve/encrypt config secrets |
 | `twitch_oauth.go` | Device-code sign-in, Helix user/follows lookups |
 | `twitch_batch.go` | Aliased Twitch GraphQL batching with bounded concurrency |
-| `import.go` | Import orchestration, one-write channel mutations |
+| `import.go` | Pasted-list import, dedupe, destination assignment, one-write channel creation |
+| `twitch_import.go` | Twitch device-code sign-in, follows polling, selected-follow import, cancellation |
 | `import_parse.go` | HTML/paste/JSON login parsing and normalization |
 | `import_session.go` | Follow-import session views and cleanup |
 | `server_import.go` | `POST /api/channels/import` and the no-login import endpoint |

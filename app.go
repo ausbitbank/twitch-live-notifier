@@ -267,6 +267,17 @@ func (a *App) recordCheckResult(summary CheckSummary, err error) {
 
 // StartCheck starts an asynchronous check. It returns an error when the app
 // has not been started or another check is already running.
+// triggerCheckBestEffort starts a check when auto-checks are enabled, ignoring
+// the normal "already running" and "not started" outcomes.
+func (a *App) triggerCheckBestEffort() {
+	if !a.enableAutoCheck {
+		return
+	}
+	if err := a.StartCheck(); err != nil && !errors.Is(err, errCheckInProgress) && !errors.Is(err, errAppNotStarted) {
+		a.addActivity(deliveryLevelError, "Could not start a check: "+err.Error())
+	}
+}
+
 func (a *App) StartCheck() error {
 	if err := a.beginCheck(); err != nil {
 		return err
@@ -289,7 +300,14 @@ func (a *App) StartChannelCheck(id string) error {
 		results := fetchTwitchChannelsBatch(ctx, []string{channel.Login})
 		result := results.Lookup(channel.Login)
 		posted, err := a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
-		return CheckSummary{Channels: 1, Posted: posted}, err
+		summary := CheckSummary{Channels: 1, Posted: posted}
+		if a.statusFor(channel.ID).Live {
+			summary.Live = 1
+		}
+		if err != nil {
+			summary.Errors = 1
+		}
+		return summary, err
 	})
 	return nil
 }

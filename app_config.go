@@ -28,9 +28,7 @@ func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
 		return err
 	}
 	a.addActivity(deliveryLevelInfo, "Updated filters for "+name+".")
-	if a.enableAutoCheck {
-		a.StartCheck()
-	}
+	a.triggerCheckBestEffort()
 	return nil
 }
 
@@ -90,9 +88,7 @@ func (a *App) AddChannelContext(ctx context.Context, loginInput string) (Channel
 	a.mu.Unlock()
 
 	a.addActivity(deliveryLevelSuccess, "Added "+channel.DisplayName+".")
-	if a.enableAutoCheck {
-		a.StartCheck()
-	}
+	a.triggerCheckBestEffort()
 	return channel, nil
 }
 
@@ -134,8 +130,8 @@ func (a *App) SetChannelEnabled(id string, enabled bool) error {
 		message = "Resumed " + name + "."
 	}
 	a.addActivity(deliveryLevelInfo, message)
-	if enabled && a.enableAutoCheck {
-		a.StartCheck()
+	if enabled {
+		a.triggerCheckBestEffort()
 	}
 	return nil
 }
@@ -205,8 +201,8 @@ func (a *App) SetDestinations(channelID string, webhookIDs []string) error {
 		return err
 	}
 	a.addActivity(deliveryLevelInfo, "Updated destinations for "+name+".")
-	if added && a.enableAutoCheck {
-		a.StartCheck()
+	if added {
+		a.triggerCheckBestEffort()
 	}
 	return nil
 }
@@ -373,8 +369,8 @@ func (a *App) UpdateWebhookInput(id string, input WebhookInput) (Webhook, error)
 		return Webhook{}, err
 	}
 	a.addActivity(deliveryLevelInfo, "Updated destination "+validated.Label+".")
-	if validated.Enabled && (!wasEnabled || urlChanged) && a.enableAutoCheck {
-		a.StartCheck()
+	if validated.Enabled && (!wasEnabled || urlChanged) {
+		a.triggerCheckBestEffort()
 	}
 	return webhook, nil
 }
