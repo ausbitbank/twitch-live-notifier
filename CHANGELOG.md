@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.7.1 - 2026-12-12
+
+### API
+
+- Unmatched `/api/` routes now answer `404` with a JSON `error` body instead of
+  serving the dashboard HTML, so a typo or a removed endpoint no longer reads as
+  success to API clients.
+
+### Docs
+
+- Added a **Try it in your browser** link that boots the latest stable arm64
+  release in a throwaway Linux VM at [pc.ausbit.dev](https://pc.ausbit.dev). The
+  link follows `releases/latest` and the fixed `TwitchLiveNotifier-linux-arm64`
+  asset name, so it never pins a version, and the same block is prepended to
+  generated release notes.
+
 ## 2.7.0 - 2026-12-12
 
 ### Dashboard

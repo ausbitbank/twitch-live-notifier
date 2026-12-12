@@ -290,7 +290,7 @@ minimum is 30 seconds. Very short streams can still be missed by polling.
 | | |
 | --- | --- |
 | **Latest published release** | [GitHub Releases](https://github.com/ausbitbank/twitch-live-notifier/releases/latest) — the release badge above shows the current tag |
-| **`main` branch** | Post-v2.7.0; CI is green |
+| **`main` branch** | Post-v2.7.1; CI is green |
 | **Next release** | v2.8.0 / future focus |
 | **Roadmap** | [docs/roadmap.md](docs/roadmap.md) |
 | **Changelog** | [CHANGELOG.md](CHANGELOG.md) |
@@ -698,14 +698,14 @@ Packages:
 
 ```bash
 # Linux .deb / AppImage (AppImage needs appimagetool)
-./packaging/linux/build-deb.sh 2.7.0
-APPIMAGETOOL=/path/to/appimagetool ./packaging/linux/build-appimage.sh 2.7.0
+./packaging/linux/build-deb.sh 2.7.1
+APPIMAGETOOL=/path/to/appimagetool ./packaging/linux/build-appimage.sh 2.7.1
 
 # macOS .app bundle
-./packaging/macos/build-app.sh 2.7.0 arm64 dist/TwitchLiveNotifier-macos-arm64
+./packaging/macos/build-app.sh 2.7.1 arm64 dist/TwitchLiveNotifier-macos-arm64
 
 # Windows installer (on Windows, with Inno Setup 6)
-.\packaging\windows\build-installer.ps1 -Version 2.7.0
+.\packaging\windows\build-installer.ps1 -Version 2.7.1
 ```
 
 Docker:

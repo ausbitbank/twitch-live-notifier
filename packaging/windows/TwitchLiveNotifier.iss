@@ -1,6 +1,6 @@
 ; Inno Setup script for the per-user Windows installer.
 ; Build with:
-;   iscc /DMyAppVersion=2.7.0 packaging\windows\TwitchLiveNotifier.iss
+;   iscc /DMyAppVersion=2.7.1 packaging\windows\TwitchLiveNotifier.iss
 ; The executable must exist at dist\TwitchLiveNotifier.exe first.
 
 #ifndef MyAppVersion
