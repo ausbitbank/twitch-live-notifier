@@ -29,6 +29,10 @@
 </p>
 
 <p align="center">
+  <a href="https://pc.ausbit.dev/?distro=alpine&run=wget%20-q%20-O%20%2Ftmp%2Ftln%20https%3A%2F%2Fgithub.com%2Fausbitbank%2Ftwitch-live-notifier%2Freleases%2Flatest%2Fdownload%2FTwitchLiveNotifier-linux-arm64%20%26%26%20chmod%20%2Bx%20%2Ftmp%2Ftln%20%26%26%20%2Ftmp%2Ftln%20--serve%20--listen%20127.0.0.1%3A8787&preview=8787"><img alt="Try it in your browser" src="https://img.shields.io/badge/Try%20it-in%20your%20browser-7C3AED?style=for-the-badge"></a>
+</p>
+
+<p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#common-questions">FAQ</a> ·
@@ -51,6 +55,11 @@
 > **Downloads:** The buttons open the latest published release. The Windows
 > installer, portable ZIP, Linux packages, macOS app bundles, and checksums are
 > attached to each release. Docker images are published separately to GHCR.
+>
+> **Try it in your browser:** the Try badge boots a throwaway Linux VM inside a
+> browser tab, downloads `releases/latest` (the current stable release, never a
+> pinned version), runs `--serve`, and frames the dashboard. Nothing you enter
+> there survives closing the tab — install the app to keep your configuration.
 
 ## Why this exists
 

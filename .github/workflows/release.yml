@@ -135,6 +135,10 @@ jobs:
             dist/homebrew/twitch-live-notifier.rb
             dist/SHA256SUMS.txt
           generate_release_notes: true
+          body: |
+            ## Try it in your browser
+
+            [Run this release in a throwaway Linux VM](https://pc.ausbit.dev/?distro=alpine&run=wget%20-q%20-O%20%2Ftmp%2Ftln%20https%3A%2F%2Fgithub.com%2Fausbitbank%2Ftwitch-live-notifier%2Freleases%2Flatest%2Fdownload%2FTwitchLiveNotifier-linux-arm64%20%26%26%20chmod%20%2Bx%20%2Ftmp%2Ftln%20%26%26%20%2Ftmp%2Ftln%20--serve%20--listen%20127.0.0.1%3A8787&preview=8787) — no install, nothing saved. The link tracks `releases/latest` and the fixed `TwitchLiveNotifier-linux-arm64` asset name, so it stays valid across versions.
 
   packaging-secrets:
     runs-on: ubuntu-latest

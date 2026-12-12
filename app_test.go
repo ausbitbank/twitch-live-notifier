@@ -421,6 +421,31 @@ func TestUpdateSettings(t *testing.T) {
 	}
 }
 
+func TestDashboardUnknownAPIRouteReturnsJSONNotFound(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(withSecurity(newDashboardHandler(app, func() {})))
+	defer server.Close()
+
+	for _, path := range []string{"/api/does-not-exist", "/api/status", "/api/channels/1/nope"} {
+		response, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		if response.StatusCode != http.StatusNotFound {
+			t.Fatalf("GET %s status = %d: %s", path, response.StatusCode, body)
+		}
+		if contentType := response.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
+			t.Fatalf("GET %s content type = %q", path, contentType)
+		}
+		var payload map[string]string
+		if err := json.Unmarshal(body, &payload); err != nil || payload["error"] == "" {
+			t.Fatalf("GET %s body = %s (%v)", path, body, err)
+		}
+	}
+}
+
 func TestDashboardAPIStateAndGuards(t *testing.T) {
 	app := newTestApp(t)
 	ctx, cancel := context.WithCancel(context.Background())

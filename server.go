@@ -238,6 +238,12 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 		_, _ = w.Write(followsHelper)
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		// Unmatched API routes answer 404 JSON; they must not fall through to
+		// the dashboard HTML, or a typo or removed endpoint reads as success.
+		if path := r.URL.Path; path == "/api" || strings.HasPrefix(path, "/api/") {
+			writeAPIError(w, http.StatusNotFound, errors.New("unknown API route"))
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(indexHTML)
