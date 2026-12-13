@@ -2302,7 +2302,10 @@
                 <img src="/static/icon.png" alt="">
                 <div><strong>Twitch Live to Discord</strong><p>Version ${escapeHTML(state.version)} · Local only</p></div>
               </div>
-              <p class="field-hint" style="margin:14px 0 0">Not affiliated with Twitch or Discord. Twitch and Discord are trademarks of their respective owners.</p>
+              <div class="settings-actions">
+                <a class="btn btn-ghost" href="https://discord.gg/d2uD7QtQU5" target="_blank" rel="noopener">${icon("external")} Join the community Discord</a>
+              </div>
+              <p class="field-hint" style="margin:14px 0 0">Questions, setup help, and feature chat happen in the community Discord. Not affiliated with Twitch or Discord. Twitch and Discord are trademarks of their respective owners.</p>
             </div>
           </section>
           <section class="card" style="margin-top:16px">

@@ -760,6 +760,7 @@ source/Homebrew install or running an unsigned app with a Gatekeeper override.
 
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/ausbitbank/twitch-live-notifier/pulls)
 
+- [Join the community Discord](https://discord.gg/d2uD7QtQU5) — setup help, questions, and feature chat
 - [Report a bug or request a feature](https://github.com/ausbitbank/twitch-live-notifier/issues)
 - [Read the roadmap](docs/roadmap.md)
 - [Read the changelog](CHANGELOG.md)
