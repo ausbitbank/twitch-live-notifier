@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -23,7 +24,7 @@ func TestBackupAutoSnapshotsEncryptedAndPruned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat backup key: %v", err)
 	}
-	if keyInfo.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && keyInfo.Mode().Perm() != 0o600 {
 		t.Fatalf("backup key mode = %o, want 600", keyInfo.Mode().Perm())
 	}
 	snapshots, err := listBackups(dir)
@@ -37,7 +38,7 @@ func TestBackupAutoSnapshotsEncryptedAndPruned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat snapshot: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("snapshot mode = %o, want 600", info.Mode().Perm())
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, snapshots[0].Name))

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -60,7 +61,7 @@ func systemdQuoteArgument(value string) string {
 // SystemdUserUnit renders a hardened systemd user unit for the given binary and
 // settings path. It is a pure string generator so tests can inspect it.
 func SystemdUserUnit(executable, configPath string) string {
-	configDir := filepath.Dir(configPath)
+	configDir := path.Dir(configPath)
 	execStart := systemdQuoteArgument(executable) + " --serve --config " + systemdQuoteArgument(configPath)
 	var builder strings.Builder
 	builder.WriteString("[Unit]\n")
