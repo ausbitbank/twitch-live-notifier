@@ -20,10 +20,13 @@ func (a *App) testWebhookContext(ctx context.Context, id string) (discordPostRes
 	webhook := a.cfg.Webhooks[index]
 	a.mu.RUnlock()
 
-	payload := buildTestWebhookPayload(time.Now())
-	payload.Username = webhook.Username
-	payload.AvatarURL = webhook.AvatarURL
-	result, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, payload, discordWebhookOptions{ThreadID: webhook.ThreadID})
+	now := time.Now()
+	info := sampleStreamInfo()
+	route := routeSettingsFor(Destination{}, webhook, info.Game)
+	payload := buildTestWebhookPayload(now)
+	payload.Username = route.Username
+	payload.AvatarURL = route.AvatarURL
+	result, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, payload, threadPostOptions(route, webhook, info, now))
 	if err != nil {
 		a.recordWebhookFailure(webhook.ID, err)
 		a.addActivity(deliveryLevelError, fmt.Sprintf("Webhook test for %s failed: %v", webhook.Label, err))
@@ -117,7 +120,14 @@ func (a *App) sendSampleContext(ctx context.Context, channelID string, webhookID
 				break
 			}
 		}
-		if _, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, buildPayloadForDestination(*webhook, destination, info, now, true), discordWebhookOptions{ThreadID: webhook.ThreadID}); err != nil {
+		destinationValue := Destination{WebhookID: webhookID}
+		if destination != nil {
+			destinationValue = *destination
+		}
+		route := routeSettingsFor(destinationValue, *webhook, info.Game)
+		payload := buildPayloadForRoute(*webhook, route, info, now, true, mentionPlan{})
+		payload.AllowedMentions = &discordAllowedMentions{Parse: []string{}}
+		if _, err := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, payload, threadPostOptions(route, *webhook, info, now)); err != nil {
 			a.recordWebhookFailure(webhook.ID, err)
 			a.addActivity(deliveryLevelError, fmt.Sprintf("Sample post to %s failed: %v", webhook.Label, err))
 			record := deliveryRecordFor(channel, *webhook, info)
@@ -162,8 +172,12 @@ func (a *App) PreviewWebhook(webhook Webhook, channelID string, ended bool) (dis
 		info.Live = false
 		info.Viewers = 0
 	}
-	payload := buildPayload(webhook, info, time.Now(), false)
-	template := webhook.Template
+	now := time.Now()
+	route := routeSettingsFor(Destination{}, webhook, info.Game)
+	plan := mentionPlanFor(webhook, route.Template, info, Channel{}, now)
+	payload := buildPayloadForRoute(webhook, route, info, now, false, plan)
+	payload.Issues = LintWebhook(webhook)
+	template := route.Template
 	unknown := append([]string{}, unknownPlaceholders(template.Content)...)
 	unknown = append(unknown, unknownPlaceholders(template.EmbedTitle)...)
 	unknown = append(unknown, unknownPlaceholders(template.EmbedDescription)...)
@@ -172,7 +186,7 @@ func (a *App) PreviewWebhook(webhook Webhook, channelID string, ended bool) (dis
 		unknown = append(unknown, unknownPlaceholders(field.Name)...)
 		unknown = append(unknown, unknownPlaceholders(field.Value)...)
 	}
-	for _, button := range webhook.Buttons {
+	for _, button := range route.Buttons {
 		unknown = append(unknown, unknownPlaceholders(button.Label)...)
 		unknown = append(unknown, unknownPlaceholders(button.URL)...)
 	}

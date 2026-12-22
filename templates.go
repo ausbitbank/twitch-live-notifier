@@ -24,6 +24,8 @@ type StreamInfo struct {
 	Viewers   int
 	StartedAt time.Time
 	Live      bool
+	// ScheduledStart is set for "going live soon" reminders.
+	ScheduledStart time.Time
 }
 
 type Placeholder struct {
@@ -45,6 +47,8 @@ var templatePlaceholders = []Placeholder{
 	{"{viewers}", "Viewer count"},
 	{"{started}", "Stream start date and time"},
 	{"{live_for}", "How long the stream has been live"},
+	{"{scheduled_start}", "Scheduled start time for upcoming streams"},
+	{"{starts_in}", "Time until an upcoming stream starts"},
 	{"{webhook}", "Destination label"},
 	{"{channel}", "Twitch login name"},
 	{"{discord_mention}", "Optional ping for the streamer's Discord user ID"},
@@ -219,9 +223,21 @@ func renderMessage(text string, info StreamInfo, webhook Webhook, now time.Time)
 
 func renderMessageWithTemplate(text string, info StreamInfo, webhook Webhook, rawTemplate Template, now time.Time) string {
 	template := normalizeTemplate(rawTemplate)
+	plan := mentionPlanFor(webhook, template, info, Channel{}, now)
+	return renderMessageWithPlan(text, info, webhook, template, now, plan)
+}
+
+func renderMessageWithPlan(text string, info StreamInfo, webhook Webhook, template Template, now time.Time, plan mentionPlan) string {
+	template = normalizeTemplate(template)
 	liveFor := "Ended"
 	if info.Live && !info.StartedAt.IsZero() {
 		liveFor = formatutil.Duration(now.Sub(info.StartedAt))
+	} else if !info.Live && !info.ScheduledStart.IsZero() {
+		if remaining := info.ScheduledStart.Sub(now); remaining > 0 {
+			liveFor = formatutil.Duration(remaining)
+		} else {
+			liveFor = "starting now"
+		}
 	}
 	started := "—"
 	if !info.StartedAt.IsZero() {
@@ -231,14 +247,26 @@ func renderMessageWithTemplate(text string, info StreamInfo, webhook Webhook, ra
 	if info.Live {
 		viewers = formatutil.Count(info.Viewers)
 	}
+	scheduledStart := ""
+	if !info.ScheduledStart.IsZero() {
+		scheduledStart = info.ScheduledStart.Local().Format("Jan 2, 2006 at 3:04 PM")
+	}
+	startsIn := ""
+	if !info.Live && !info.ScheduledStart.IsZero() {
+		if remaining := info.ScheduledStart.Sub(now); remaining > 0 {
+			startsIn = formatutil.Duration(remaining)
+		} else {
+			startsIn = "starting now"
+		}
+	}
 	discordMention := "@" + info.Streamer
-	if streamerPingEnabled(template) {
+	if plan.Streamer {
 		if id, err := normalizeDiscordID(info.DiscordID); err == nil && id != "" {
 			discordMention = "<@" + id + ">"
 		}
 	}
 	roleMentions := ""
-	if rolePingEnabled(template) {
+	if plan.Roles {
 		roleMentions = formatRoleMentions(webhook.RoleIDs)
 	}
 
@@ -252,6 +280,8 @@ func renderMessageWithTemplate(text string, info StreamInfo, webhook Webhook, ra
 		"viewers":         viewers,
 		"started":         started,
 		"live_for":        liveFor,
+		"scheduled_start": scheduledStart,
+		"starts_in":       startsIn,
 		"webhook":         webhook.Label,
 		"channel":         info.Login,
 		"discord_mention": discordMention,

@@ -87,8 +87,21 @@ type App struct {
 	history          *deliveryLog
 	discordLimiter   *discordRateLimiter
 
+	lastWake                 time.Time
+	consecutiveCheckFailures int
+	recentlyLive             map[string]time.Time
+	opsState                 opsAlertState
+	scheduleFetcher          func(ctx context.Context, login string, now time.Time) (*twitchScheduleSegment, error)
+	opsPost                  func(ctx context.Context, webhookURL, content string) error
+	opsHeartbeat             func(ctx context.Context, heartbeatURL string) error
+
 	twitchMu      sync.Mutex
 	twitchImports map[string]*twitchImportSession
+
+	catchUpFetcher  func(ctx context.Context, login string) (*twitchUser, error)
+	catchUpMu       sync.Mutex
+	catchUpStarted  bool
+	catchUpModeSeen string
 }
 
 func NewApp(configPath string) (*App, error) {
@@ -104,6 +117,7 @@ func NewApp(configPath string) (*App, error) {
 		startedAt:       time.Now(),
 		wake:            make(chan struct{}, 1),
 		enableAutoCheck: true,
+		recentlyLive:    make(map[string]time.Time),
 		twitchImports:   make(map[string]*twitchImportSession),
 	}
 	app.updates = NewUpdateManager(app.cachedUpdateStatus)
@@ -171,17 +185,120 @@ func (a *App) monitorLoop() {
 		return
 	}
 
+	now := time.Now()
+	lastTick := now
+	if a.monitorStartupCatchUp(now) && !a.IsPaused() {
+		_ = a.StartCheck()
+	}
+	firstIteration := true
+
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-a.wake:
-		case <-time.After(a.pollInterval()):
-			if !a.IsPaused() {
-				_ = a.StartCheck()
+		a.maybeRunCatchUpScan(ctx)
+		now = time.Now()
+		normal := a.configuredPollInterval()
+		delay := normal
+		if firstIteration {
+			delay = time.Second
+			firstIteration = false
+		} else if !a.IsPaused() {
+			if a.isChecking() {
+				if delay > time.Second {
+					delay = time.Second
+				}
+			} else if dueDelay, ok := a.nextDueDelay(now, normal); ok && dueDelay < delay {
+				delay = dueDelay
 			}
 		}
+		timer := time.NewTimer(delay)
+
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-a.wake:
+			timer.Stop()
+			now = time.Now()
+			lastTick = now
+			a.evaluateOpsAlerts(ctx, now)
+			if !a.IsPaused() && !a.isChecking() {
+				_ = a.StartCheck()
+			}
+		case <-timer.C:
+			now = time.Now()
+			elapsed := wallElapsed(lastTick, now)
+			lastTick = now
+			if a.checkWakeCatchUp(now, elapsed, delay) {
+				a.evaluateOpsAlerts(ctx, now)
+				if !a.IsPaused() {
+					_ = a.StartCheck()
+				}
+				continue
+			}
+			a.evaluateOpsAlerts(ctx, now)
+			if a.IsPaused() {
+				continue
+			}
+			if a.isChecking() {
+				continue
+			}
+			due := a.dueLogins(now, normal)
+			if len(due) == 0 {
+				continue
+			}
+			_ = a.startScheduledCheck(due)
+		}
 	}
+}
+
+func (a *App) recordWake(now time.Time) {
+	a.mu.Lock()
+	a.lastWake = now
+	a.mu.Unlock()
+}
+
+func (a *App) monitorStartupCatchUp(now time.Time) bool {
+	a.mu.RLock()
+	lastCheck := a.lastCheck
+	a.mu.RUnlock()
+	if lastCheck.IsZero() {
+		return false
+	}
+	if !wakeCatchUpNeeded(wallElapsed(lastCheck, now), a.activePollInterval(now)) {
+		return false
+	}
+	a.recordWake(now)
+	return true
+}
+
+func (a *App) checkWakeCatchUp(now time.Time, elapsed, expected time.Duration) bool {
+	if !wakeCatchUpNeeded(elapsed, expected) {
+		return false
+	}
+	a.recordWake(now)
+	return true
+}
+
+func (a *App) isChecking() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.checking
+}
+
+func (a *App) noteChannelLive(channelID string) {
+	a.mu.Lock()
+	if a.recentlyLive != nil {
+		delete(a.recentlyLive, channelID)
+	}
+	a.mu.Unlock()
+}
+
+func (a *App) noteChannelEnded(channelID string, now time.Time) {
+	a.mu.Lock()
+	if a.recentlyLive == nil {
+		a.recentlyLive = make(map[string]time.Time)
+	}
+	a.recentlyLive[channelID] = now
+	a.mu.Unlock()
 }
 
 var (
@@ -247,11 +364,12 @@ func (a *App) spawnCheck(run func(context.Context) (CheckSummary, error)) {
 		return
 	}
 	go func() {
-		defer a.finishCheck()
 		ctx, cancel := context.WithTimeout(parent, defaultCheckTimeout)
 		defer cancel()
 		summary, err := run(ctx)
 		a.recordCheckResult(summary, err)
+		a.finishCheck()
+		a.afterCheckOps(ctx, summary, err, time.Now())
 	}()
 }
 
@@ -262,6 +380,11 @@ func (a *App) recordCheckResult(summary CheckSummary, err error) {
 		a.lastCheckError = err.Error()
 	} else {
 		a.lastCheckError = ""
+	}
+	if err != nil || summary.Errors > 0 {
+		a.consecutiveCheckFailures++
+	} else {
+		a.consecutiveCheckFailures = 0
 	}
 	a.mu.Unlock()
 }
@@ -298,15 +421,23 @@ func (a *App) StartChannelCheck(id string) error {
 	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
 		// Use the same batched fetch path as the scheduled monitor so manual
 		// and automatic checks cannot drift.
+		previous := a.statusFor(channel.ID)
 		results := fetchTwitchChannelsBatch(ctx, []string{channel.Login})
 		result := results.Lookup(channel.Login)
 		posted, err := a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
 		summary := CheckSummary{Channels: 1, Posted: posted}
-		if a.statusFor(channel.ID).Live {
+		current := a.statusFor(channel.ID)
+		if current.Live {
 			summary.Live = 1
+			a.noteChannelLive(channel.ID)
+		} else if previous.Live {
+			a.noteChannelEnded(channel.ID, time.Now())
 		}
 		if err != nil {
 			summary.Errors = 1
+		}
+		if err == nil && !current.Live {
+			a.processScheduleReminders(ctx, channel, webhooks, time.Now())
 		}
 		return summary, err
 	})
@@ -325,24 +456,58 @@ func (a *App) RunCheckNow(ctx context.Context) (CheckSummary, error) {
 	defer cancel()
 	summary, err := a.runCheck(ctx)
 	a.recordCheckResult(summary, err)
+	a.finishCheck()
+	a.afterCheckOps(ctx, summary, err, time.Now())
 	return summary, err
 }
 
 func (a *App) runCheck(ctx context.Context) (CheckSummary, error) {
 	cfg := a.ConfigSnapshot()
+	enabled := make([]Channel, 0, len(cfg.Channels))
+	for _, channel := range cfg.Channels {
+		if channel.Enabled {
+			enabled = append(enabled, channel)
+		}
+	}
+	return a.runCheckChannels(ctx, enabled, cfg.Webhooks)
+}
+
+func (a *App) runScheduledCheck(ctx context.Context, logins []string) (CheckSummary, error) {
+	cfg := a.ConfigSnapshot()
+	wanted := make(map[string]bool, len(logins))
+	for _, login := range logins {
+		wanted[login] = true
+	}
+	enabled := make([]Channel, 0, len(logins))
+	for _, channel := range cfg.Channels {
+		if channel.Enabled && wanted[channel.Login] {
+			enabled = append(enabled, channel)
+		}
+	}
+	return a.runCheckChannels(ctx, enabled, cfg.Webhooks)
+}
+
+func (a *App) startScheduledCheck(logins []string) error {
+	if len(logins) == 0 {
+		return nil
+	}
+	if err := a.beginCheck(); err != nil {
+		return err
+	}
+	a.spawnCheck(func(ctx context.Context) (CheckSummary, error) {
+		return a.runScheduledCheck(ctx, logins)
+	})
+	return nil
+}
+
+func (a *App) runCheckChannels(ctx context.Context, enabled []Channel, webhooks []Webhook) (CheckSummary, error) {
 	summary := CheckSummary{}
-	webhooks := cfg.Webhooks
 
 	// Collect enabled channels first so one batched Twitch request can cover
 	// every streamer. Posting stays sequential below to respect Discord rate
 	// limits and to preserve dedupe/routing behavior.
-	enabled := make([]Channel, 0, len(cfg.Channels))
-	logins := make([]string, 0, len(cfg.Channels))
-	for _, channel := range cfg.Channels {
-		if !channel.Enabled {
-			continue
-		}
-		enabled = append(enabled, channel)
+	logins := make([]string, 0, len(enabled))
+	for _, channel := range enabled {
 		logins = append(logins, channel.Login)
 	}
 
@@ -359,14 +524,22 @@ func (a *App) runCheck(ctx context.Context) (CheckSummary, error) {
 		default:
 		}
 
+		previous := a.statusFor(channel.ID)
 		result := results.Lookup(channel.Login)
 		posted, err := a.checkChannelFetched(ctx, channel, webhooks, result.User, result.Err)
 		summary.Posted += posted
+		current := a.statusFor(channel.ID)
+		if current.Live {
+			summary.Live++
+			a.noteChannelLive(channel.ID)
+		} else if previous.Live {
+			a.noteChannelEnded(channel.ID, time.Now())
+		}
 		if err != nil {
 			summary.Errors++
 		}
-		if a.statusFor(channel.ID).Live {
-			summary.Live++
+		if err == nil && !current.Live {
+			a.processScheduleReminders(ctx, channel, webhooks, time.Now())
 		}
 	}
 

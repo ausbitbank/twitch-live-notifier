@@ -179,6 +179,32 @@ async function main() {
     );
 
     await page.locator('[data-view="streamers"]').click();
+    await page.locator('[data-action="edit-route-template"]').first().click();
+    await modal.waitFor();
+    for (const sectionId of [
+      "route-template-section",
+      "route-filters-section",
+      "route-thread-section",
+      "route-identity-section",
+      "route-buttons-section",
+      "route-cleanup-section",
+    ]) {
+      assert(
+        await page.locator(`#${sectionId}`).isVisible(),
+        `route override modal is missing the ${sectionId} section`,
+      );
+    }
+    assert(
+      (await page.locator("#route-thread-id").inputValue()) === "",
+      "route modal did not prefill from the route destination",
+    );
+    assert(
+      (await page.locator("#route-cleanup-mode").inputValue()) === "off",
+      "route modal cleanup mode should default to inherit",
+    );
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "hidden" });
+
     await page.locator('[data-action="toggle-streamer-view"]').click();
     const matrix = page.locator(".matrix-scroll");
     await matrix.waitFor();
@@ -194,7 +220,7 @@ async function main() {
       "routing matrix scroll jumped from " + scrollBefore + " to " + scrollAfter,
     );
 
-    console.log("Dashboard UI smoke passed: shell, quick pause, 30-second interval, system theme, preset, dialog focus, unsaved guard, focus restore, routing scroll retention.");
+    console.log("Dashboard UI smoke passed: shell, quick pause, 30-second interval, system theme, preset, dialog focus, unsaved guard, focus restore, route override sections, routing scroll retention.");
   } finally {
     if (browser) {
       await browser.close();

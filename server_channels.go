@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,21 +11,30 @@ import (
 )
 
 func registerChannelRoutes(mux *http.ServeMux, app *App) {
+	registerGroupRoutes(mux, app)
 	mux.HandleFunc("POST /api/channels", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
 			return
 		}
 		var request struct {
-			Login string `json:"login"`
+			Login  string   `json:"login"`
+			Groups []string `json:"groups"`
 		}
 		if !decodeJSON(w, r, &request) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
-		if _, err := app.AddChannelContext(ctx, request.Login); err != nil {
+		channel, err := app.AddChannelContext(ctx, request.Login)
+		if err != nil {
 			writeMutationError(w, err)
 			return
+		}
+		if request.Groups != nil {
+			if err := app.SetChannelGroups(channel.ID, request.Groups); err != nil {
+				writeMutationError(w, err)
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, app.StateSnapshot())
 	})
@@ -35,11 +46,12 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			Enabled   *bool          `json:"enabled"`
 			DiscordID *string        `json:"discord_id"`
 			Filters   *StreamFilters `json:"filters"`
+			Groups    *[]string      `json:"groups"`
 		}
 		if !decodeJSON(w, r, &request) {
 			return
 		}
-		if request.Enabled == nil && request.DiscordID == nil && request.Filters == nil {
+		if request.Enabled == nil && request.DiscordID == nil && request.Filters == nil && request.Groups == nil {
 			writeAPIError(w, http.StatusBadRequest, errors.New("no changes supplied"))
 			return
 		}
@@ -57,6 +69,12 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 		}
 		if request.Filters != nil {
 			if err := app.SetChannelFilters(r.PathValue("id"), *request.Filters); err != nil {
+				writeMutationError(w, err)
+				return
+			}
+		}
+		if request.Groups != nil {
+			if err := app.SetChannelGroups(r.PathValue("id"), *request.Groups); err != nil {
 				writeMutationError(w, err)
 				return
 			}
@@ -154,17 +172,91 @@ func registerChannelRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		var request struct {
-			Template *Template `json:"template"`
-			Clear    bool      `json:"clear"`
+			Template     json.RawMessage `json:"template"`
+			Clear        bool            `json:"clear"`
+			Reset        bool            `json:"reset"`
+			Filters      json.RawMessage `json:"filters"`
+			ClearFilters bool            `json:"clear_filters"`
+			ThreadID     *string         `json:"thread_id"`
+			ThreadName   *string         `json:"thread_name"`
+			Username     *string         `json:"username"`
+			AvatarURL    *string         `json:"avatar_url"`
+			Buttons      json.RawMessage `json:"buttons"`
+			Cleanup      json.RawMessage `json:"cleanup"`
+			ClearCleanup bool            `json:"clear_cleanup"`
 		}
 		if !decodeJSON(w, r, &request) {
 			return
 		}
-		template := request.Template
-		if request.Clear {
-			template = nil
+		rawPresent := func(raw json.RawMessage) bool {
+			return len(bytes.TrimSpace(raw)) > 0
 		}
-		if err := app.SetRouteTemplate(r.PathValue("id"), r.PathValue("webhookID"), template); err != nil {
+		rawNull := func(raw json.RawMessage) bool {
+			return string(bytes.TrimSpace(raw)) == "null"
+		}
+
+		var input RouteOverridesInput
+		input.Reset = request.Reset
+		input.ClearTemplate = request.Clear
+		input.ClearFilters = request.ClearFilters
+		input.ClearCleanup = request.ClearCleanup
+		input.ThreadID = request.ThreadID
+		input.ThreadName = request.ThreadName
+		input.Username = request.Username
+		input.AvatarURL = request.AvatarURL
+
+		if rawPresent(request.Template) {
+			if rawNull(request.Template) {
+				input.ClearTemplate = true
+			} else {
+				var template Template
+				if err := json.Unmarshal(request.Template, &template); err != nil {
+					writeMutationError(w, fmt.Errorf("invalid template: %w", err))
+					return
+				}
+				input.HasTemplate = true
+				input.Template = &template
+			}
+		}
+		if rawPresent(request.Filters) {
+			if rawNull(request.Filters) {
+				input.ClearFilters = true
+			} else {
+				var filters StreamFilters
+				if err := json.Unmarshal(request.Filters, &filters); err != nil {
+					writeMutationError(w, fmt.Errorf("invalid filters: %w", err))
+					return
+				}
+				input.Filters = &filters
+			}
+		}
+		if rawPresent(request.Buttons) {
+			if rawNull(request.Buttons) {
+				empty := []TemplateButton(nil)
+				input.Buttons = &empty
+			} else {
+				var buttons []TemplateButton
+				if err := json.Unmarshal(request.Buttons, &buttons); err != nil {
+					writeMutationError(w, fmt.Errorf("invalid buttons: %w", err))
+					return
+				}
+				input.Buttons = &buttons
+			}
+		}
+		if rawPresent(request.Cleanup) {
+			if rawNull(request.Cleanup) {
+				input.ClearCleanup = true
+			} else {
+				var cleanup CleanupSettings
+				if err := json.Unmarshal(request.Cleanup, &cleanup); err != nil {
+					writeMutationError(w, fmt.Errorf("invalid cleanup: %w", err))
+					return
+				}
+				input.Cleanup = &cleanup
+			}
+		}
+
+		if err := app.SetRouteOverrides(r.PathValue("id"), r.PathValue("webhookID"), input); err != nil {
 			writeMutationError(w, err)
 			return
 		}

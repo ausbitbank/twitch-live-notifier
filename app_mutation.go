@@ -22,10 +22,16 @@ func (a *App) addActivityLocked(level LogLevel, message string) {
 }
 
 func (a *App) persistLocked() error {
+	return a.persistLockedLabeled("", "", false)
+}
+
+func (a *App) persistLockedLabeled(forcedLabel, forcedReason string, forceSnapshot bool) error {
+	previousCfg, previousStatuses := a.persistBaselineLocked()
 	if err := saveConfig(a.configPath, a.cfg); err != nil {
 		a.addActivityLocked(deliveryLevelError, err.Error())
 		return fmt.Errorf("%w: %w", errStateSave, err)
 	}
+	a.recordSaveLocked(previousCfg, previousStatuses, forcedLabel, forcedReason, forceSnapshot)
 	return nil
 }
 
@@ -59,8 +65,13 @@ func channelByLoginIn(cfg *Config, login string) *Channel {
 // lock. When fn reports a change, the config is normalized and persisted; a
 // failure restores both snapshots so callers never see a partial write.
 func (a *App) mutateState(fn func(cfg *Config, statuses map[string]ChannelStatus) (bool, error)) error {
+	return a.mutateStateLabeled("", "", fn)
+}
+
+func (a *App) mutateStateLabeled(forcedLabel, forcedReason string, fn func(cfg *Config, statuses map[string]ChannelStatus) (bool, error)) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.seedEditBaselineLocked()
 	previousCfg := a.cfg
 	previousStatuses := a.statuses
 	nextCfg := cloneConfig(a.cfg)
@@ -78,7 +89,7 @@ func (a *App) mutateState(fn func(cfg *Config, statuses map[string]ChannelStatus
 	normalizeConfig(&nextCfg)
 	a.cfg = nextCfg
 	a.statuses = nextStatuses
-	if err := a.persistLocked(); err != nil {
+	if err := a.persistLockedLabeled(forcedLabel, forcedReason, true); err != nil {
 		a.cfg = previousCfg
 		a.statuses = previousStatuses
 		return err

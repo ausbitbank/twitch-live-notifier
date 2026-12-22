@@ -1,5 +1,84 @@
 # Changelog
 
+## 2.8.0 - 2026-12-22
+
+### Added
+
+- Per-destination mention rules: `always`, `first_of_day`, or `none`, with an
+  optional game allowlist and cooldown between pings.
+- Per-game template variants per destination; precedence is route template,
+  game variant, then destination template. Variants inherit the base mention
+  toggles.
+- Per-stream Discord forum threads via `thread_name` on a destination or route.
+  The resulting thread ID is stored on the live message so later edits and
+  cleanup stay in that thread.
+- Template preflight checks for invalid colours, unknown placeholders, empty
+  content, Discord length limits, field limits, and mention warnings, including
+  route overrides, game variants, and cleanup templates. Issues appear in the
+  preview payload.
+- Optional viewer milestone messages (`viewer_milestones`) sent once per stream
+  without pings after the starting viewer baseline is known.
+- Per-destination `update_on_change` edits the live message as soon as the
+  title or game changes instead of waiting for the update interval. Edits never
+  ping.
+- Optional going-live-soon reminders from Twitch's public schedule with
+  per-destination `reminder_minutes` (5–720) and `reminder_template`. Each
+  schedule segment is reminded once.
+- Missed-stream catch-up at startup (`catch_up_missed`: off, note, or post) for
+  broadcasts started in the last 12 hours, deduped with the last seen broadcast
+  ID, pings suppressed, and route filters respected.
+- Optional ops-alert watchdog (`ops_alerts`) that posts stale-check, repeated
+  failure, and invalid-destination alerts to a Discord webhook, with a cooldown,
+  recovery messages, and an optional heartbeat GET URL. `/healthz` adds
+  `last_wake_at`, `consecutive_check_failures`, and `ops_alert_active`.
+- Adaptive polling: 30 seconds while any enabled streamer is live, 45 seconds
+  for 5 minutes after going offline, and the configured interval with
+  deterministic per-channel jitter otherwise. Suspend/resume gaps record a wake
+  and check immediately.
+- VOD backfill and auto-expiry for ended messages (`cleanup.backfill_vod`,
+  `cleanup.expire_after_seconds`): ended messages can be updated with `{vod}`
+  once Twitch publishes it, or deleted after a delay.
+- Streamer groups: up to 10 labels per streamer, group rename/delete, and bulk
+  `group_add`, `group_remove`, and `group_set` actions. `POST
+  /api/channels/bulk-plan` previews bulk actions with route-loss warnings.
+- Encrypted automatic config snapshots and passphrase-encrypted backup
+  export/import: `POST /api/backup/export`, `POST /api/backup/import`, `GET
+  /api/backups`, `POST /api/backups/{name}/restore`, and `DELETE
+  /api/backups/{name}`. Automatic snapshots use AES-256-GCM with a local key
+  file (at most 10 kept); passphrase backups use PBKDF2-HMAC-SHA256 with 600,000
+  iterations.
+- Undo for destructive changes (removed streamers, destinations, routes,
+  changed filters or settings). State exposes `revision`, `undo_available`, and
+  `undo_label`; `POST /api/undo` accepts an optional revision and rejects stale
+  or unavailable undo with `409`.
+- Dashboard invalidation stream `GET /api/events` (SSE) with a revision hello
+  event and heartbeat, plus Prometheus metrics at `GET /api/metrics`.
+- HTTPS flags `--tls-cert`/`--tls-key` or `--tls-self-signed` (persisted local
+  ECDSA certificate under the settings folder's `tls/` directory) and
+  `--trusted-proxies` for right-to-left `X-Forwarded-For` client detection for
+  API auth throttling.
+- Native service commands `--install-service`, `--uninstall-service`, and
+  `--service-status` for a systemd user unit (Linux), LaunchAgent (macOS), or
+  logon scheduled task (Windows).
+- Settings `language` preference accepts `en`, `de`, `es`, `fr`, `pt-BR`, and
+  `ja`; `trusted_proxies` stores trusted proxy IPs/CIDRs.
+- Destructive dashboard actions ask for confirmation, and bulk edits show
+  route-loss warnings before applying.
+
+### Changed
+
+- Config schema is now version 5; older configs are normalized and upgraded on
+  load.
+- Per-route overrides now include template, thread target/name, identity,
+  buttons, cleanup, and filters, layered over destination defaults; template
+  precedence is route > game variant > destination.
+- Per-route filters are evaluated after streamer filters and skip only that
+  route, recording a filtered delivery outcome while other routes continue.
+- Catch-up posts, reminders, viewer milestones, `update_on_change` edits, and
+  ended-message cleanup never ping.
+- `/healthz` includes `last_wake_at`, `consecutive_check_failures`, and
+  `ops_alert_active` when set.
+
 ## 2.7.1 - 2026-12-12
 
 ### API

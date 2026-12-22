@@ -171,14 +171,56 @@ func normalizeClock(value string) string {
 	return fmt.Sprintf("%02d:%02d", hour, minute)
 }
 
+// MatchStreamFilters applies StreamFilters to a live stream. Exclude rules
+// always take precedence. lastAlert supplies the previous alert time for the
+// cooldown and first-of-day checks.
+func MatchStreamFilters(filters StreamFilters, info StreamInfo, now time.Time, lastAlert time.Time) (bool, string) {
+	loc := now.Location()
+	if loc == nil {
+		loc = time.Local
+	}
+	lastAlertDate := ""
+	if !lastAlert.IsZero() {
+		lastAlertDate = lastAlert.In(loc).Format("2006-01-02")
+	}
+	return matchStreamFilters(normalizeStreamFilters(filters), info, now, loc, lastAlert, lastAlertDate, "")
+}
+
+// MatchRouteFilters applies a route-level filter as additional narrowing on
+// top of channel filters. A nil route filter always allows the stream.
+func MatchRouteFilters(channel Channel, destination Destination, info StreamInfo, now time.Time) (bool, string) {
+	if destination.Filters == nil {
+		return true, ""
+	}
+	var lastAlert time.Time
+	if channel.LastAlertAt != "" {
+		if parsed, err := time.Parse(time.RFC3339, channel.LastAlertAt); err == nil {
+			lastAlert = parsed
+		}
+	}
+	return matchStreamFilters(normalizeStreamFilters(*destination.Filters), info, now, time.Local, lastAlert, channel.LastAlertDate, channel.LastAlertStreamID)
+}
+
 // evaluateFilters returns whether this live stream should alert and a short
 // reason when it should not. Exclude rules always take precedence.
 func evaluateFilters(channel Channel, info StreamInfo, now time.Time, loc *time.Location) (bool, string) {
 	if loc == nil {
 		loc = time.Local
 	}
+	var lastAlert time.Time
+	if channel.LastAlertAt != "" {
+		if parsed, err := time.Parse(time.RFC3339, channel.LastAlertAt); err == nil {
+			lastAlert = parsed
+		}
+	}
+	return matchStreamFilters(channel.Filters, info, now, loc, lastAlert, channel.LastAlertDate, channel.LastAlertStreamID)
+}
+
+func matchStreamFilters(filters StreamFilters, info StreamInfo, now time.Time, loc *time.Location, lastAlert time.Time, lastAlertDate, lastAlertStreamID string) (bool, string) {
+	if loc == nil {
+		loc = time.Local
+	}
 	localNow := now.In(loc)
-	filters := channel.Filters
 
 	if filters.MinViewers > 0 && info.Viewers < filters.MinViewers {
 		return false, fmt.Sprintf("needs at least %s viewers (currently %s)", formatutil.Count(filters.MinViewers), formatutil.Count(info.Viewers))
@@ -217,15 +259,13 @@ func evaluateFilters(channel Channel, info StreamInfo, now time.Time, loc *time.
 
 	// Cooldown and first-of-day apply to new streams. A stream that already
 	// alerted to one destination must still be allowed to reach the others.
-	if channel.LastAlertStreamID != info.StreamID {
-		if filters.CooldownMinutes > 0 && channel.LastAlertAt != "" {
-			if last, err := time.Parse(time.RFC3339, channel.LastAlertAt); err == nil {
-				if localNow.Sub(last) < time.Duration(filters.CooldownMinutes)*time.Minute {
-					return false, fmt.Sprintf("cooldown is %d minutes between alerts", filters.CooldownMinutes)
-				}
+	if lastAlertStreamID != info.StreamID {
+		if filters.CooldownMinutes > 0 && !lastAlert.IsZero() {
+			if localNow.Sub(lastAlert) < time.Duration(filters.CooldownMinutes)*time.Minute {
+				return false, fmt.Sprintf("cooldown is %d minutes between alerts", filters.CooldownMinutes)
 			}
 		}
-		if filters.FirstStreamOfDay && channel.LastAlertDate != "" && channel.LastAlertDate == localNow.Format("2006-01-02") {
+		if filters.FirstStreamOfDay && lastAlertDate != "" && lastAlertDate == localNow.Format("2006-01-02") {
 			return false, "already posted the first stream of the day"
 		}
 	}

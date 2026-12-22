@@ -13,19 +13,22 @@ import (
 
 // Health is the public health payload returned by /healthz.
 type Health struct {
-	Status              string `json:"status"`
-	Version             string `json:"version"`
-	UptimeSeconds       int64  `json:"uptime_seconds"`
-	Monitoring          bool   `json:"monitoring"`
-	Paused              bool   `json:"paused"`
-	Checking            bool   `json:"checking"`
-	LastCheck           string `json:"last_check,omitempty"`
-	LastCheckAgeSeconds int64  `json:"last_check_age_seconds,omitempty"`
-	Streamers           int    `json:"streamers"`
-	Live                int    `json:"live"`
-	Destinations        int    `json:"destinations"`
-	LastError           string `json:"last_error,omitempty"`
-	Reason              string `json:"reason,omitempty"`
+	Status                   string `json:"status"`
+	Version                  string `json:"version"`
+	UptimeSeconds            int64  `json:"uptime_seconds"`
+	Monitoring               bool   `json:"monitoring"`
+	Paused                   bool   `json:"paused"`
+	Checking                 bool   `json:"checking"`
+	LastCheck                string `json:"last_check,omitempty"`
+	LastCheckAgeSeconds      int64  `json:"last_check_age_seconds,omitempty"`
+	Streamers                int    `json:"streamers"`
+	Live                     int    `json:"live"`
+	Destinations             int    `json:"destinations"`
+	LastError                string `json:"last_error,omitempty"`
+	Reason                   string `json:"reason,omitempty"`
+	LastWakeAt               string `json:"last_wake_at,omitempty"`
+	ConsecutiveCheckFailures int    `json:"consecutive_check_failures,omitempty"`
+	OpsAlertActive           bool   `json:"ops_alert_active,omitempty"`
 }
 
 const (
@@ -43,7 +46,9 @@ func (a *App) Health() Health {
 	lastCheck := a.lastCheck
 	checking := a.checking
 	paused := a.cfg.Settings.Paused
-	pollSeconds := a.cfg.Settings.PollSeconds
+	interval := choosePollInterval(a.cfg.Settings, a.cfg.Channels, a.statuses, a.recentlyLive, now)
+	lastWake := a.lastWake
+	consecutiveFailures := a.consecutiveCheckFailures
 	streamers := len(a.cfg.Channels)
 	destinations := len(a.cfg.Webhooks)
 	live := 0
@@ -60,10 +65,6 @@ func (a *App) Health() Health {
 	}
 	a.mu.RUnlock()
 
-	if pollSeconds < 30 {
-		pollSeconds = 30
-	}
-	interval := time.Duration(pollSeconds) * time.Second
 	startupGrace := interval + 2*time.Minute
 	if startupGrace < 4*time.Minute {
 		startupGrace = 4 * time.Minute
@@ -74,15 +75,20 @@ func (a *App) Health() Health {
 	}
 
 	health := Health{
-		Status:       healthStatusHealthy,
-		Version:      Version,
-		Monitoring:   !paused,
-		Paused:       paused,
-		Checking:     checking,
-		Streamers:    streamers,
-		Destinations: destinations,
-		Live:         live,
-		LastError:    truncateText(lastError, 300),
+		Status:                   healthStatusHealthy,
+		Version:                  Version,
+		Monitoring:               !paused,
+		Paused:                   paused,
+		Checking:                 checking,
+		Streamers:                streamers,
+		Destinations:             destinations,
+		Live:                     live,
+		LastError:                truncateText(lastError, 300),
+		ConsecutiveCheckFailures: consecutiveFailures,
+		OpsAlertActive:           a.opsAlertsActive(),
+	}
+	if !lastWake.IsZero() {
+		health.LastWakeAt = lastWake.UTC().Format(time.RFC3339)
 	}
 	if !startedAt.IsZero() {
 		health.UptimeSeconds = int64(now.Sub(startedAt).Seconds())

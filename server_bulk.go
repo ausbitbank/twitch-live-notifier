@@ -1,41 +1,47 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 )
 
 type bulkActionResponse struct {
-	Updated int `json:"updated"`
-	Removed int `json:"removed"`
+	Updated  int      `json:"updated"`
+	Removed  int      `json:"removed"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type BulkAction string
 
 const (
-	bulkActionEnable   BulkAction = "enable"
-	bulkActionDisable  BulkAction = "disable"
-	bulkActionDelete   BulkAction = "delete"
-	bulkActionAssign   BulkAction = "assign"
-	bulkActionUnassign BulkAction = "unassign"
+	bulkActionEnable      BulkAction = "enable"
+	bulkActionDisable     BulkAction = "disable"
+	bulkActionDelete      BulkAction = "delete"
+	bulkActionAssign      BulkAction = "assign"
+	bulkActionUnassign    BulkAction = "unassign"
+	bulkActionGroupAdd    BulkAction = "group_add"
+	bulkActionGroupRemove BulkAction = "group_remove"
+	bulkActionGroupSet    BulkAction = "group_set"
 )
 
 type bulkActionResponsePayload struct {
-	Updated int            `json:"updated"`
-	Removed int            `json:"removed"`
-	State   DashboardState `json:"state"`
+	Updated  int            `json:"updated"`
+	Removed  int            `json:"removed"`
+	Warnings []string       `json:"warnings,omitempty"`
+	State    DashboardState `json:"state"`
 }
 
 type bulkActionRequest struct {
 	ChannelIDs []string   `json:"channel_ids"`
 	Action     BulkAction `json:"action"`
 	WebhookIDs []string   `json:"webhook_ids"`
+	Groups     []string   `json:"groups"`
 }
 
-// registerBulkRoutes adds the multi-select channel action endpoint. The main
-// dashboard handler calls this during route registration.
+// registerBulkRoutes adds the multi-select channel action endpoint and its
+// dry-run planner. The main dashboard handler calls this during route
+// registration.
 func registerBulkRoutes(mux *http.ServeMux, app *App) {
 	mux.HandleFunc("POST /api/channels/bulk-action", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocalJSON(w, r) {
@@ -45,145 +51,92 @@ func registerBulkRoutes(mux *http.ServeMux, app *App) {
 		if !decodeJSON(w, r, &request) {
 			return
 		}
-		result, err := app.BulkChannelAction(request.Action, request.ChannelIDs, request.WebhookIDs)
+		result, err := app.BulkChannelAction(request.Action, request.ChannelIDs, request.WebhookIDs, request.Groups)
 		if err != nil {
 			writeMutationError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, bulkActionResponsePayload{
-			Updated: result.Updated,
-			Removed: result.Removed,
-			State:   app.StateSnapshot(),
+			Updated:  result.Updated,
+			Removed:  result.Removed,
+			Warnings: result.Warnings,
+			State:    app.StateSnapshot(),
 		})
+	})
+	mux.HandleFunc("POST /api/channels/bulk-plan", func(w http.ResponseWriter, r *http.Request) {
+		if !requireLocalJSON(w, r) {
+			return
+		}
+		var request bulkActionRequest
+		if !decodeJSON(w, r, &request) {
+			return
+		}
+		plan, err := PlanBulkAction(app.ConfigSnapshot(), request.Action, request.ChannelIDs, request.WebhookIDs, request.Groups)
+		if err != nil {
+			writeMutationError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, plan)
 	})
 }
 
 // BulkChannelAction applies one action to many channels and persists once.
 // Deletes also drop the in-memory status. A check is triggered only for
-// enable and assign, matching the single-channel endpoints.
-func (a *App) BulkChannelAction(action BulkAction, channelIDs []string, webhookIDs []string) (bulkActionResponse, error) {
-	action = BulkAction(strings.ToLower(strings.TrimSpace(string(action))))
-	switch action {
-	case bulkActionEnable, bulkActionDisable, bulkActionDelete, bulkActionAssign, bulkActionUnassign:
-	default:
-		return bulkActionResponse{}, errors.New("action must be enable, disable, delete, assign, or unassign")
+// enable and assign, matching the single-channel endpoints. Optional group
+// values drive the group_add, group_remove, and group_set actions.
+func (a *App) BulkChannelAction(action BulkAction, channelIDs []string, webhookIDs []string, groupsInput ...[]string) (bulkActionResponse, error) {
+	var groups []string
+	for _, values := range groupsInput {
+		groups = append(groups, values...)
 	}
 
-	ids := make([]string, 0, len(channelIDs))
-	seenIDs := make(map[string]bool, len(channelIDs))
-	for _, channelID := range channelIDs {
-		channelID = strings.TrimSpace(channelID)
-		if channelID == "" || seenIDs[channelID] {
-			continue
-		}
-		seenIDs[channelID] = true
-		ids = append(ids, channelID)
-	}
-	if len(ids) == 0 {
-		return bulkActionResponse{}, errors.New("select at least one streamer")
-	}
-
-	var assignedWebhooks []string
-	if action == bulkActionAssign || action == bulkActionUnassign {
-		if len(webhookIDs) == 0 {
-			return bulkActionResponse{}, errors.New("choose at least one destination")
-		}
-		selected, _, err := a.importDestinations(webhookIDs)
-		if err != nil {
-			return bulkActionResponse{}, err
-		}
-		if len(selected) == 0 {
-			return bulkActionResponse{}, errors.New("choose at least one destination")
-		}
-		assignedWebhooks = selected
-	}
-
-	response := bulkActionResponse{}
-	changed := false
+	var plan BulkPlan
 	err := a.mutateState(func(cfg *Config, statuses map[string]ChannelStatus) (bool, error) {
-		switch action {
-		case bulkActionEnable, bulkActionDisable:
-			want := action == bulkActionEnable
-			for _, channelID := range ids {
-				index := channelIndexIn(cfg, channelID)
-				if index < 0 {
-					continue
-				}
-				response.Updated++
-				if cfg.Channels[index].Enabled != want {
-					cfg.Channels[index].Enabled = want
-					changed = true
-				}
-			}
-		case bulkActionDelete:
-			selected := make(map[string]bool, len(ids))
-			for _, channelID := range ids {
-				selected[channelID] = true
-			}
-			remaining := make([]Channel, 0, len(cfg.Channels))
-			for _, channel := range cfg.Channels {
-				if selected[channel.ID] {
-					delete(statuses, channel.ID)
-					response.Removed++
-					changed = true
-					continue
-				}
-				remaining = append(remaining, channel)
-			}
-			cfg.Channels = remaining
-		case bulkActionAssign, bulkActionUnassign:
-			selected := make(map[string]bool, len(assignedWebhooks))
-			for _, webhookID := range assignedWebhooks {
-				selected[webhookID] = true
-			}
-			for _, channelID := range ids {
-				index := channelIndexIn(cfg, channelID)
-				if index < 0 {
-					continue
-				}
-				response.Updated++
-				destinations := append([]Destination(nil), cfg.Channels[index].Destinations...)
-				if action == bulkActionAssign {
-					existing := make(map[string]bool, len(destinations))
-					for _, destination := range destinations {
-						existing[destination.WebhookID] = true
-					}
-					for _, webhookID := range assignedWebhooks {
-						if existing[webhookID] {
-							continue
-						}
-						existing[webhookID] = true
-						destinations = append(destinations, Destination{WebhookID: webhookID})
-						changed = true
-					}
-				} else {
-					filtered := make([]Destination, 0, len(destinations))
-					for _, destination := range destinations {
-						if selected[destination.WebhookID] {
-							changed = true
-							continue
-						}
-						filtered = append(filtered, destination)
-					}
-					destinations = filtered
-				}
-				cfg.Channels[index].Destinations = destinations
-			}
+		computed, changed, err := applyBulkAction(cfg, statuses, action, channelIDs, webhookIDs, groups)
+		if err != nil {
+			return false, err
 		}
+		plan = computed
 		return changed, nil
 	})
 	if err != nil {
 		return bulkActionResponse{}, err
 	}
-	if !changed {
+	response := bulkActionResponse{
+		Updated:  plan.Updated,
+		Removed:  plan.Removed,
+		Warnings: plan.Warnings,
+	}
+	if plan.Changed == 0 {
 		return response, nil
 	}
 
-	a.addActivity(deliveryLevelInfo, bulkActionMessage(action, response.Updated, response.Removed, len(assignedWebhooks)))
-	if action == bulkActionEnable || action == bulkActionAssign {
+	a.addActivity(deliveryLevelInfo, bulkActionActivityMessage(plan, groups, len(bulkUniqueIDs(webhookIDs))))
+	if plan.Action == bulkActionEnable || plan.Action == bulkActionAssign {
 		a.triggerCheckBestEffort()
 	}
 	return response, nil
+}
+
+func bulkActionActivityMessage(plan BulkPlan, groups []string, destinations int) string {
+	switch plan.Action {
+	case bulkActionGroupAdd, bulkActionGroupRemove, bulkActionGroupSet:
+		names := strings.Join(normalizeGroups(groups), ", ")
+		label := "groups"
+		if names != "" {
+			label = names
+		}
+		switch plan.Action {
+		case bulkActionGroupAdd:
+			return fmt.Sprintf("Added %s to %d streamer%s.", label, plan.Changed, pluralSuffix(plan.Changed))
+		case bulkActionGroupRemove:
+			return fmt.Sprintf("Removed %s from %d streamer%s.", label, plan.Changed, pluralSuffix(plan.Changed))
+		default:
+			return fmt.Sprintf("Set groups (%s) for %d streamer%s.", label, plan.Changed, pluralSuffix(plan.Changed))
+		}
+	default:
+		return bulkActionMessage(plan.Action, plan.Updated, plan.Removed, destinations)
+	}
 }
 
 func bulkActionMessage(action BulkAction, updated, removed, destinations int) string {

@@ -1,21 +1,22 @@
 # Roadmap
 
-- **Latest published release:** 2.7.1
-- **Development baseline:** `main` after v2.7.1
+- **Latest published release:** 2.8.0
+- **Development baseline:** `main` after v2.8.0
 - **Research input:** [competitive-research.md](competitive-research.md)
 
 ## Current status
 
 | | |
 | --- | --- |
-| Latest published release | [v2.7.1](https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.7.1) |
-| `main` branch | Post-v2.7.1; CI green |
-| Next release | v2.8.0 / future focus |
-| Active focus | Free OSS signing, signed installers, v2.8 planning |
+| Latest published release | [v2.8.0](https://github.com/ausbitbank/twitch-live-notifier/releases/tag/v2.8.0) |
+| `main` branch | v2.8.0 released; CI green |
+| Next release | v2.9.0 or later |
+| Active focus | v2.8.0 follow-up fixes, free OSS signing, signed installers |
 | Shipped in v2.6.0 | Delivery insights, CSV history export, message presets, richer previews, quick pause/resume, matrix bulk controls, UI smoke tests |
 | Shipped in v2.6.1 | Windows-safe dropdowns and native controls, mobile layout fixes, skip link/reduced motion, Settings monitoring health |
 | Shipped in v2.7.0 | Routing matrix scroll retention, non-loopback dashboard token, check lifecycle and persistence fixes, internal module split |
 | Shipped in v2.7.1 | JSON 404 for unknown API routes, in-browser demo link on the README and release notes |
+| Shipped in v2.8.0 | Adaptive polling/wake detection, schedule reminders, missed-stream catch-up, ops alerts, groups and bulk plans, encrypted snapshots/backups, undo, SSE, Prometheus metrics, mention rules, per-game variants, template lint, milestones, update_on_change, VOD backfill/expiry, HTTPS/trusted proxies, native service install |
 
 ## Product principles
 
@@ -42,7 +43,9 @@
 - A full Streamcord/MEE6/Carl feature clone.
 - Requiring a Discord bot or Twitch OAuth for basic alerts.
 - A hosted SaaS in the near term.
-- Live-role automation or schedule sync until an optional bot mode exists.
+- Live-role automation or Discord scheduled-event sync until an optional bot mode
+  exists. (Going-live-soon reminders post Discord messages from Twitch's public
+  schedule; they do not manage Discord events.)
 
 ## Priority definitions
 
@@ -130,6 +133,10 @@ Acceptance criteria:
 **Shipped in 2.2.0.** Role IDs, ping toggles, scoped `allowed_mentions`, and an
 explicit everyone/here opt-in are live.
 
+**Shipped in v2.8.0:** per-destination mention rules
+(`always`, `first_of_day`, `none`) with optional game allowlist and cooldown,
+plus mention warnings in template preflight.
+
 Why: communities often want to ping an `@Live` role, not only the streamer.
 
 Deliverables:
@@ -153,6 +160,10 @@ Acceptance criteria:
 
 **Shipped in 2.2.0.** Game/title rules, minimum viewers, quiet hours, allowed
 days, cooldowns, first-stream-of-day, and alert delay are live.
+
+**Shipped in v2.8.0:** per-route filters layered over
+streamer filters; a rejected route records a filtered outcome while other routes
+continue.
 
 Why: competitors offer game/title filters and communities need control over
 when alerts fire.
@@ -182,6 +193,10 @@ Goal: match the most visible notification features competitors offer.
 **Shipped in 2.3.0.** Stored message IDs, per-route cleanup policy, ended
 messages, VOD links, and failure isolation are live.
 
+**Shipped in v2.8.0:** ended-message VOD backfill
+(`cleanup.backfill_vod`) and auto-deletion after a delay
+(`cleanup.expire_after_seconds`), with persisted pending ended records.
+
 Deliverables:
 
 - Store Discord message ID per channel/destination.
@@ -202,6 +217,10 @@ Acceptance criteria:
 **Shipped in 2.3.0.** Configurable edits with a 60-second minimum, interval
 persistence, and offline stop behavior are live.
 
+**Shipped in v2.8.0:** per-destination
+`update_on_change` edits as soon as title/game change (never pinging) and
+one-per-stream viewer milestone follow-ups after a known viewer baseline.
+
 Deliverables:
 
 - Optional periodic edit of the live message while the stream is live.
@@ -220,6 +239,10 @@ Acceptance criteria:
 **Shipped in 2.3.0.** Per-destination name/avatar overrides, `thread_id` posting,
 and up to five link buttons are live.
 
+**Shipped in v2.8.0:** per-stream forum threads via
+`thread_name` with the resulting thread target persisted for edits and cleanup,
+and route-level thread/identity/button overrides.
+
 - Per-destination webhook username and avatar override.
 - Post to a Discord thread/forum via `thread_id`.
 - Optional link buttons/components where Discord supports them.
@@ -228,6 +251,11 @@ and up to five link buttons are live.
 
 **Shipped in 2.3.0.** Route overrides, fallback syntax, custom/reorderable
 fields, import/export, and duplicate-destination UX are live.
+
+**Shipped in v2.8.0:** per-game template variants
+(route > variant > destination), route-level cleanup overrides, and preflight
+template/destination lint (placeholders, colour, empty content, Discord length
+and field limits, mention warnings) shown with preview payloads.
 
 - Template override per streamer→destination route.
 - Conditional/default syntax, e.g. `{game|Just Chatting}`.
@@ -238,6 +266,12 @@ fields, import/export, and duplicate-destination UX are live.
 
 **Shipped in 2.3.0.** DPAPI/Keychain/libsecret-backed encryption, redacted
 backups, restore-from-UI, and an optional dashboard token are live.
+
+**Shipped in v2.8.0:** passphrase-encrypted backup
+export/import (AES-256-GCM + PBKDF2-HMAC-SHA256, 600,000 iterations), encrypted
+automatic snapshots (max 10 in `config-backups/` with a 0600 `backup.key`), and
+undo for destructive changes (20-entry in-memory stack, revision conflict
+checks, `POST /api/undo`).
 
 - Encrypt webhook URLs using DPAPI (Windows), Keychain (macOS), and libsecret
   (Linux) where available.
@@ -316,11 +350,23 @@ Acceptance criteria:
 - Streamer × destination routing matrix with sticky headers and responsive
   overflow.
 
+**Shipped in v2.8.0:** streamer groups (max 10 per
+streamer, rename/delete, group filtering, bulk add/remove/set), dry-run
+`POST /api/channels/bulk-plan` with route-loss warnings, and confirmation
+warnings for destructive actions.
+
 ### P1: Onboarding and operations
 
 - First-run setup checklist, webhook label suggestion, clearer empty states.
 - Persisted delivery history with filters and Discord message links.
 - Redacted diagnostics via Settings, `GET /api/diagnostics`, and `--doctor`.
+
+**Shipped in v2.8.0:** adaptive polling (30s live /
+45s recent / configured idle with jitter) and wake detection, going-live-soon
+schedule reminders, 12-hour missed-stream catch-up, ops-alert watchdog with
+heartbeat and health fields, SSE invalidation (`GET /api/events`), Prometheus
+metrics (`GET /api/metrics`), optional HTTPS/trusted proxies, native service
+install/uninstall/status, and a stored `language` preference.
 
 ## v2.6 — Dashboard polish and release confidence
 
@@ -430,6 +476,10 @@ This must be a separate opt-in mode with OAuth and clear permission scopes.
 - ~~Add no-login follows import and bulk routing.~~ Live via the browser helper,
   paste/file import, bulk actions, and the routing matrix.
 - ~~Add persisted delivery history, redacted diagnostics, and `--doctor`.~~ Live.
+- ~~Add Prometheus metrics, dashboard SSE invalidation, encrypted automatic
+  snapshots, passphrase backups, undo, ops alerts, and native service install.~~
+  Shipped in v2.8.0.
+- ~~Add optional HTTPS and trusted-proxy support.~~ Shipped in v2.8.0.
 - Keep `go vet` for Windows/Linux/macOS and race tests in CI.
 - Evaluate code signing and reproducible builds before a wider launch.
 - Consider committing Playwright/headless UI tests for the new import, update,
@@ -454,8 +504,9 @@ This must be a separate opt-in mode with OAuth and clear permission scopes.
    reliability answer; evaluate it for v3.0.
 2. **EventSub complexity.** User OAuth, subscription limits, reconnect logic, and
    duplicate events may outweigh the benefits for unlimited channels.
-3. **Bot-mode scope creep.** Live roles and schedules require a bot. Keep them
-   optional and separate from the webhook core.
+3. **Bot-mode scope creep.** Live roles and Discord scheduled-event sync require
+   a bot. Keep those optional and separate from the webhook core; public
+   schedule reminders remain plain webhook messages.
 4. **Webhook secret storage.** Encrypted at rest; keep the settings folder
    private and use redacted backups for support.
 5. **Installer and signing costs.** Budget for a Windows code-signing

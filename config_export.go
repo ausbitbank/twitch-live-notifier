@@ -20,10 +20,13 @@ type configExport struct {
 // ExportConfig returns a backup. Secrets are redacted by default; callers must
 // explicitly ask to include live webhook URLs.
 func (a *App) ExportConfig(includeSecrets bool) configExport {
-	cfg := a.ConfigSnapshot()
+	return exportConfigFrom(a.ConfigSnapshot(), includeSecrets, time.Now())
+}
+
+func exportConfigFrom(cfg Config, includeSecrets bool, now time.Time) configExport {
 	exported := configExport{
 		Version:    configVersion,
-		ExportedAt: time.Now().UTC().Format(time.RFC3339),
+		ExportedAt: now.UTC().Format(time.RFC3339),
 		Redacted:   !includeSecrets,
 		Channels:   cfg.Channels,
 		Webhooks:   cfg.Webhooks,
@@ -66,6 +69,10 @@ func (a *App) ExportConfigJSON(includeSecrets bool) ([]byte, error) {
 // ImportConfig replaces the active config with a validated backup. Redacted
 // webhook URLs are accepted but marked invalid until the user re-enters them.
 func (a *App) ImportConfig(data []byte) error {
+	return a.importConfigLabeled(data, "Restored settings from a backup.", "import-restored")
+}
+
+func (a *App) importConfigLabeled(data []byte, label, reason string) error {
 	if len(data) == 0 {
 		return errors.New("the backup file is empty")
 	}
@@ -112,7 +119,7 @@ func (a *App) ImportConfig(data []byte) error {
 		return errors.New("the backup has no streamers or destinations")
 	}
 
-	err := a.mutateState(func(current *Config, statuses map[string]ChannelStatus) (bool, error) {
+	err := a.mutateStateLabeled(label, reason, func(current *Config, statuses map[string]ChannelStatus) (bool, error) {
 		kept := make(map[string]ChannelStatus, len(cfg.Channels))
 		for _, channel := range cfg.Channels {
 			if status, ok := statuses[channel.ID]; ok {

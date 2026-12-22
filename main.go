@@ -28,9 +28,16 @@ func runCLI(args []string, configPath string, pathErr error) int {
 		serve              = fs.Bool("serve", false, "run the dashboard without the tray icon")
 		healthcheck        = fs.Bool("healthcheck", false, "check the local /healthz endpoint and exit")
 		doctor             = fs.Bool("doctor", false, "print redacted diagnostics JSON and exit")
+		installServiceFlag = fs.Bool("install-service", false, "install and start the native background service")
+		uninstallFlag      = fs.Bool("uninstall-service", false, "stop and remove the native background service")
+		serviceStatusFlag  = fs.Bool("service-status", false, "show the native background service status")
 		healthcheckURLFlag = fs.String("healthcheck-url", "", "health endpoint URL used by --healthcheck")
 		configFlag         = fs.String("config", "", "use a custom settings file")
 		listenFlag         = fs.String("listen", "", "dashboard listen address (default 127.0.0.1:8787)")
+		tlsCertFlag        = fs.String("tls-cert", "", "HTTPS certificate file")
+		tlsKeyFlag         = fs.String("tls-key", "", "HTTPS private key file")
+		tlsSelfSignedFlag  = fs.Bool("tls-self-signed", false, "serve HTTPS with a local self-signed certificate")
+		trustedProxiesFlag = fs.String("trusted-proxies", "", "comma-separated proxy IPs or CIDRs trusted for X-Forwarded-For")
 		showVersion        = fs.Bool("version", false, "print the version")
 		showHelp           = fs.Bool("help", false, "show this help")
 	)
@@ -57,19 +64,45 @@ func runCLI(args []string, configPath string, pathErr error) int {
 		return 0
 	}
 
+	options := serverOptions{
+		TLSCertPath:   strings.TrimSpace(*tlsCertFlag),
+		TLSKeyPath:    strings.TrimSpace(*tlsKeyFlag),
+		TLSSelfSigned: *tlsSelfSignedFlag,
+	}
+	if err := validateTLSOptions(options); err != nil {
+		prepareConsole()
+		fmt.Fprintln(os.Stderr, err.Error())
+		return 2
+	}
+	if strings.TrimSpace(*trustedProxiesFlag) != "" {
+		proxies, err := parseTrustedProxiesFlag(*trustedProxiesFlag)
+		if err != nil {
+			prepareConsole()
+			fmt.Fprintln(os.Stderr, err.Error())
+			return 2
+		}
+		options.TrustedProxies = proxies
+	}
+
 	actions := 0
-	for _, enabled := range []bool{*background, *check, *serve, *healthcheck, *doctor} {
+	for _, enabled := range []bool{*background, *check, *serve, *healthcheck, *doctor, *installServiceFlag, *uninstallFlag, *serviceStatusFlag} {
 		if enabled {
 			actions++
 		}
 	}
 	if actions > 1 {
 		prepareConsole()
-		fmt.Fprintln(os.Stderr, "Choose only one of --background, --check, --serve, --healthcheck, or --doctor.")
+		fmt.Fprintln(os.Stderr, "Choose only one of --background, --check, --serve, --healthcheck, --doctor, --install-service, --uninstall-service, or --service-status.")
 		return 2
 	}
 	if *healthcheck {
-		return runHealthcheck(healthcheckURL(*healthcheckURLFlag, *listenFlag))
+		rawURL := healthcheckURL(*healthcheckURLFlag, *listenFlag)
+		explicitURL := strings.TrimSpace(*healthcheckURLFlag) != "" || strings.TrimSpace(os.Getenv("TWITCH_LIVE_HEALTH_URL")) != ""
+		tlsEnabled := options.TLSSelfSigned || options.TLSCertPath != ""
+		if tlsEnabled && !explicitURL && strings.HasPrefix(rawURL, "http://") {
+			rawURL = "https://" + strings.TrimPrefix(rawURL, "http://")
+		}
+		return runHealthcheckWithOptions(rawURL, options.TLSSelfSigned)
 	}
 
 	if *configFlag != "" {
@@ -87,16 +120,44 @@ func runCLI(args []string, configPath string, pathErr error) int {
 	case *background:
 		return runDesktop(configPath, nil, false)
 	case *serve:
-		return runDashboardServer(configPath, *listenFlag, false)
+		return runDashboardServerWithOptions(configPath, *listenFlag, false, options)
 	case *check:
 		return runCheckOnce(configPath)
 	case *doctor:
 		return runDoctor(configPath)
+	case *installServiceFlag:
+		return runServiceCLI(configPath, "install")
+	case *uninstallFlag:
+		return runServiceCLI(configPath, "uninstall")
+	case *serviceStatusFlag:
+		return runServiceCLI(configPath, "status")
 	default:
 		prepareConsole()
 		fmt.Print(usageText())
 		return 2
 	}
+}
+
+func runServiceCLI(configPath, action string) int {
+	var (
+		message string
+		err     error
+	)
+	switch action {
+	case "install":
+		message, err = installService(configPath)
+	case "uninstall":
+		message, err = uninstallService(configPath)
+	default:
+		message, err = serviceStatus(configPath)
+	}
+	prepareConsole()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "❌ "+err.Error())
+		return 1
+	}
+	fmt.Println(message)
+	return 0
 }
 
 func runDoctor(configPath string) int {
@@ -183,11 +244,18 @@ Usage:
       Print redacted diagnostics JSON and exit.
 
 Options:
-  --config PATH          Use a custom settings file.
-  --listen ADDR          Dashboard address (default 127.0.0.1:8787).
-  --healthcheck-url URL  Health URL for --healthcheck.
-  --version              Print the version.
-  --help, -h             Show this help.
+  --config PATH           Use a custom settings file.
+  --listen ADDR           Dashboard address (default 127.0.0.1:8787).
+  --tls-cert PATH         HTTPS certificate file (requires --tls-key).
+  --tls-key PATH          HTTPS private key file (requires --tls-cert).
+  --tls-self-signed       Serve HTTPS with a local self-signed certificate.
+  --trusted-proxies LIST  Comma-separated proxy IPs or CIDRs for X-Forwarded-For.
+  --install-service       Install and start the native background service.
+  --uninstall-service     Stop and remove the native background service.
+  --service-status        Show the native background service status.
+  --healthcheck-url URL   Health URL for --healthcheck.
+  --version               Print the version.
+  --help, -h              Show this help.
 
 Settings are stored in:
   %s
@@ -212,11 +280,18 @@ Usage:
       Print redacted diagnostics JSON and exit.
 
 Options:
-  --config PATH          Use a custom settings file.
-  --listen ADDR          Dashboard address (default 127.0.0.1:8787).
-  --healthcheck-url URL  Health URL for --healthcheck.
-  --version              Print the version.
-  --help, -h             Show this help.
+  --config PATH           Use a custom settings file.
+  --listen ADDR           Dashboard address (default 127.0.0.1:8787).
+  --tls-cert PATH         HTTPS certificate file (requires --tls-key).
+  --tls-key PATH          HTTPS private key file (requires --tls-cert).
+  --tls-self-signed       Serve HTTPS with a local self-signed certificate.
+  --trusted-proxies LIST  Comma-separated proxy IPs or CIDRs for X-Forwarded-For.
+  --install-service       Install and start the native background service.
+  --uninstall-service     Stop and remove the native background service.
+  --service-status        Show the native background service status.
+  --healthcheck-url URL   Health URL for --healthcheck.
+  --version               Print the version.
+  --help, -h              Show this help.
 
 Settings are stored in:
   %s

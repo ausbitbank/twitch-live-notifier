@@ -29,10 +29,15 @@ type Channel struct {
 	Enabled      bool          `json:"enabled"`
 	Destinations []Destination `json:"destinations"`
 	Filters      StreamFilters `json:"filters"`
+	Groups       []string      `json:"groups,omitempty"`
 
 	LastAlertAt       string `json:"last_alert_at,omitempty"`
 	LastAlertDate     string `json:"last_alert_date,omitempty"`
 	LastAlertStreamID string `json:"last_alert_stream_id,omitempty"`
+
+	LastSeenBroadcastID string `json:"last_seen_broadcast_id,omitempty"`
+	LastPingDate        string `json:"last_ping_date,omitempty"`
+	LastPingAt          string `json:"last_ping_at,omitempty"`
 }
 
 // StreamFilters controls whether a live stream becomes a Discord alert. Rules are
@@ -58,6 +63,36 @@ type Destination struct {
 	RetryUntil   string       `json:"retry_until,omitempty"`
 	Template     *Template    `json:"template,omitempty"`
 	LiveMessage  *LiveMessage `json:"live_message,omitempty"`
+
+	// Route-level overrides and rules. Nil/empty values inherit the destination
+	// webhook settings; Filters is applied in addition to the channel filters.
+	Filters    *StreamFilters   `json:"filters,omitempty"`
+	ThreadID   string           `json:"thread_id,omitempty"`
+	ThreadName string           `json:"thread_name,omitempty"`
+	Username   string           `json:"username,omitempty"`
+	AvatarURL  string           `json:"avatar_url,omitempty"`
+	Buttons    []TemplateButton `json:"buttons,omitempty"`
+	Cleanup    *CleanupSettings `json:"cleanup,omitempty"`
+	Ended      *EndedRecord     `json:"ended,omitempty"`
+}
+
+// EndedRecord tracks a stream-end message that still needs a VOD backfill or
+// is waiting for its expiry timer.
+type EndedRecord struct {
+	MessageID          string      `json:"message_id,omitempty"`
+	WebhookURL         string      `json:"webhook_url,omitempty"`
+	WebhookURLSecretID string      `json:"webhook_url_secret_id,omitempty"`
+	ThreadID           string      `json:"thread_id,omitempty"`
+	StreamID           string      `json:"stream_id,omitempty"`
+	Title              string      `json:"title,omitempty"`
+	Game               string      `json:"game,omitempty"`
+	StartedAt          string      `json:"started_at,omitempty"`
+	EndedAt            string      `json:"ended_at,omitempty"`
+	ExpiresAt          string      `json:"expires_at,omitempty"`
+	Mode               CleanupMode `json:"mode,omitempty"`
+	VODPending         bool        `json:"vod_pending,omitempty"`
+	Attempts           int         `json:"attempts,omitempty"`
+	LastAttemptAt      string      `json:"last_attempt_at,omitempty"`
 }
 
 // LiveMessage records the Discord message posted for a stream on one route so
@@ -76,6 +111,7 @@ type LiveMessage struct {
 	StartedAt          string `json:"started_at,omitempty"`
 	PostedAt           string `json:"posted_at,omitempty"`
 	LastEditedAt       string `json:"last_edited_at,omitempty"`
+	MilestonesSent     []int  `json:"milestones_sent,omitempty"`
 }
 
 // CleanupMode is the stream-end action for a stored live message.
@@ -104,8 +140,25 @@ func isCleanupMode(mode CleanupMode) bool {
 // CleanupSettings controls what happens to the stored live message when a
 // stream ends.
 type CleanupSettings struct {
-	Mode     CleanupMode `json:"mode,omitempty"`
-	Template *Template   `json:"template,omitempty"`
+	Mode               CleanupMode `json:"mode,omitempty"`
+	Template           *Template   `json:"template,omitempty"`
+	ExpireAfterSeconds int         `json:"expire_after_seconds,omitempty"`
+	BackfillVOD        bool        `json:"backfill_vod,omitempty"`
+}
+
+// MentionRules controls when a destination webhook may ping people.
+type MentionRules struct {
+	// Policy is "", "always", "none", or "first_of_day". Empty keeps the
+	// legacy template PingStreamer/PingRoles toggles.
+	Policy          string   `json:"policy,omitempty"`
+	Games           []string `json:"games,omitempty"`
+	CooldownMinutes int      `json:"cooldown_minutes,omitempty"`
+}
+
+// TemplateVariant selects an alternate template for a matching game.
+type TemplateVariant struct {
+	Game     string   `json:"game"`
+	Template Template `json:"template"`
 }
 
 const (
@@ -138,6 +191,15 @@ type Webhook struct {
 
 	UpdateSeconds int             `json:"update_seconds,omitempty"`
 	Cleanup       CleanupSettings `json:"cleanup,omitempty"`
+
+	ThreadName       string            `json:"thread_name,omitempty"`
+	MentionRules     *MentionRules     `json:"mention_rules,omitempty"`
+	TemplateVariants []TemplateVariant `json:"template_variants,omitempty"`
+	ViewerMilestones []int             `json:"viewer_milestones,omitempty"`
+	UpdateOnChange   bool              `json:"update_on_change,omitempty"`
+	ReminderMinutes  int               `json:"reminder_minutes,omitempty"`
+	ReminderTemplate *Template         `json:"reminder_template,omitempty"`
+	RemindedSegments []string          `json:"reminded_segments,omitempty"`
 
 	LastError           string `json:"last_error,omitempty"`
 	LastErrorAt         string `json:"last_error_at,omitempty"`
@@ -180,28 +242,50 @@ const (
 )
 
 type Settings struct {
-	PollSeconds        int    `json:"poll_seconds"`
-	StartAtLogin       bool   `json:"start_at_login"`
-	Paused             bool   `json:"paused"`
-	Theme              Theme  `json:"theme"`
-	DisableUpdateCheck bool   `json:"disable_update_check,omitempty"`
-	DashboardTokenHash string `json:"dashboard_token_hash,omitempty"`
+	PollSeconds        int        `json:"poll_seconds"`
+	StartAtLogin       bool       `json:"start_at_login"`
+	Paused             bool       `json:"paused"`
+	Theme              Theme      `json:"theme"`
+	DisableUpdateCheck bool       `json:"disable_update_check,omitempty"`
+	DashboardTokenHash string     `json:"dashboard_token_hash,omitempty"`
+	Language           string     `json:"language,omitempty"`
+	CatchUpMissed      string     `json:"catch_up_missed,omitempty"`
+	OpsAlerts          *OpsAlerts `json:"ops_alerts,omitempty"`
+	TrustedProxies     []string   `json:"trusted_proxies,omitempty"`
+}
+
+// OpsAlerts configures optional operational alerts (watchdog) and a heartbeat
+// URL. WebhookURL is stored through the secret store when set.
+type OpsAlerts struct {
+	WebhookURL         string `json:"webhook_url,omitempty"`
+	WebhookURLSecretID string `json:"webhook_url_secret_id,omitempty"`
+	CooldownMinutes    int    `json:"cooldown_minutes,omitempty"`
+	FailureThreshold   int    `json:"failure_threshold,omitempty"`
+	NotifyInvalid      bool   `json:"notify_invalid,omitempty"`
+	HeartbeatURL       string `json:"heartbeat_url,omitempty"`
 }
 
 // WebhookInput is the validated user-editable shape of a destination. It keeps
 // the HTTP handlers free of the growing list of individual webhook fields.
 type WebhookInput struct {
-	Label         string
-	URL           string
-	RoleIDs       []string
-	Enabled       bool
-	Template      Template
-	Username      string
-	AvatarURL     string
-	ThreadID      string
-	Buttons       []TemplateButton
-	UpdateSeconds int
-	Cleanup       CleanupSettings
+	Label            string
+	URL              string
+	RoleIDs          []string
+	Enabled          bool
+	Template         Template
+	Username         string
+	AvatarURL        string
+	ThreadID         string
+	Buttons          []TemplateButton
+	UpdateSeconds    int
+	Cleanup          CleanupSettings
+	ThreadName       string
+	MentionRules     *MentionRules
+	TemplateVariants []TemplateVariant
+	ViewerMilestones []int
+	UpdateOnChange   bool
+	ReminderMinutes  int
+	ReminderTemplate *Template
 }
 
 var (

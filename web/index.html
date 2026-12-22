@@ -21,27 +21,27 @@
       </div>
 
       <nav class="nav" aria-label="Main navigation">
-        <button class="nav-item is-active" data-view="overview" title="Overview">
+        <button class="nav-item is-active" data-view="overview" title="Overview" data-i18n-title="nav.overview">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
-          <span>Overview</span>
+          <span data-i18n="nav.overview" data-i18n-fallback="Overview">Overview</span>
         </button>
-        <button class="nav-item" data-view="streamers" title="Streamers">
+        <button class="nav-item" data-view="streamers" title="Streamers" data-i18n-title="nav.streamers">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span>Streamers</span>
+          <span data-i18n="nav.streamers" data-i18n-fallback="Streamers">Streamers</span>
           <span class="nav-count" id="nav-streamer-count">0</span>
         </button>
-        <button class="nav-item" data-view="destinations" title="Destinations">
+        <button class="nav-item" data-view="destinations" title="Destinations" data-i18n-title="nav.destinations">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-          <span>Destinations</span>
+          <span data-i18n="nav.destinations" data-i18n-fallback="Destinations">Destinations</span>
           <span class="nav-count" id="nav-webhook-count">0</span>
         </button>
-        <button class="nav-item" data-view="history" title="History">
+        <button class="nav-item" data-view="history" title="History" data-i18n-title="nav.history">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36"/><path d="M3 3v6h6"/><path d="M12 7v5l3 2"/></svg>
-          <span>History</span>
+          <span data-i18n="nav.history" data-i18n-fallback="History">History</span>
         </button>
-        <button class="nav-item" data-view="settings" title="Settings">
+        <button class="nav-item" data-view="settings" title="Settings" data-i18n-title="nav.settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.08a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.08a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
-          <span>Settings</span>
+          <span data-i18n="nav.settings" data-i18n-fallback="Settings">Settings</span>
         </button>
       </nav>
 
@@ -79,6 +79,7 @@
 
   <div class="toast-root" id="toast-root" aria-live="polite" aria-atomic="false"></div>
   <div id="modal-root"></div>
+  <script src="/static/locales.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

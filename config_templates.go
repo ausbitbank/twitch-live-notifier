@@ -42,6 +42,21 @@ func defaultEndedTemplate() Template {
 	}
 }
 
+func defaultReminderTemplate() Template {
+	pingStreamer := false
+	pingRoles := false
+	return Template{
+		Content:          "⏰ **{streamer}** goes live in {starts_in}: **{title}**",
+		EmbedTitle:       "{title}",
+		EmbedDescription: "Starting {scheduled_start} — {game}",
+		Footer:           appName,
+		Color:            "#9146FF",
+		ShowAuthor:       true,
+		PingStreamer:     &pingStreamer,
+		PingRoles:        &pingRoles,
+	}
+}
+
 func normalizeCleanupSettings(cleanup CleanupSettings) CleanupSettings {
 	cleanup.Mode = CleanupMode(strings.ToLower(strings.TrimSpace(string(cleanup.Mode))))
 	if !isCleanupMode(cleanup.Mode) || cleanup.Mode == cleanupAliasOff || cleanup.Mode == cleanupAliasNone {
@@ -57,6 +72,20 @@ func normalizeCleanupSettings(cleanup CleanupSettings) CleanupSettings {
 		}
 	} else {
 		cleanup.Template = nil
+	}
+	if cleanup.ExpireAfterSeconds < 0 {
+		cleanup.ExpireAfterSeconds = 0
+	}
+	if cleanup.ExpireAfterSeconds > 0 {
+		if cleanup.ExpireAfterSeconds < 60 {
+			cleanup.ExpireAfterSeconds = 60
+		}
+		if cleanup.ExpireAfterSeconds > 604800 {
+			cleanup.ExpireAfterSeconds = 604800
+		}
+	}
+	if cleanup.Mode != cleanupEdit && cleanup.Mode != cleanupPost {
+		cleanup.BackfillVOD = false
 	}
 	return cleanup
 }

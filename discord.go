@@ -28,6 +28,7 @@ type discordWebhookPayload struct {
 	Embeds          []discordEmbed          `json:"embeds,omitempty"`
 	AllowedMentions *discordAllowedMentions `json:"allowed_mentions,omitempty"`
 	Components      []discordComponent      `json:"components,omitempty"`
+	Issues          []LintIssue             `json:"issues,omitempty"`
 }
 
 type discordComponent struct {
@@ -153,7 +154,8 @@ func isPermanentDiscordError(err error) bool {
 }
 
 type discordWebhookOptions struct {
-	ThreadID string
+	ThreadID   string
+	ThreadName string
 }
 
 func postDiscordContextWithOptions(limiter *discordRateLimiter, ctx context.Context, webhookURL string, payload discordWebhookPayload, options discordWebhookOptions) (discordPostResult, error) {
@@ -165,6 +167,8 @@ func postDiscordContextWithOptions(limiter *discordRateLimiter, ctx context.Cont
 	query.Set("wait", "true")
 	if threadID := strings.TrimSpace(options.ThreadID); threadID != "" {
 		query.Set("thread_id", threadID)
+	} else if threadName := strings.TrimSpace(options.ThreadName); threadName != "" {
+		query.Set("thread_name", threadName)
 	}
 	u.RawQuery = query.Encode()
 

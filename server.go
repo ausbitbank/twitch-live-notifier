@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -28,12 +29,37 @@ type dashboardServer struct {
 	server *http.Server
 	port   int
 	host   string
+	scheme string
 }
 
 // startDashboard starts the local HTTP server. An empty listen address keeps
 // the historical loopback default and port fallback. An explicit address (for
 // example 0.0.0.0:8787 in Docker) is bound exactly and fails loudly if busy.
 func startDashboard(app *App, onQuit func(), listen string) (*dashboardServer, error) {
+	return startDashboardWithOptions(app, onQuit, listen, serverOptions{})
+}
+
+func startDashboardWithOptions(app *App, onQuit func(), listen string, options serverOptions) (*dashboardServer, error) {
+	if err := validateTLSOptions(options); err != nil {
+		return nil, err
+	}
+	setTrustedProxyOverrides(app, options.TrustedProxies)
+	certPath := strings.TrimSpace(options.TLSCertPath)
+	keyPath := strings.TrimSpace(options.TLSKeyPath)
+	useTLS := options.TLSSelfSigned || (certPath != "" && keyPath != "")
+	if options.TLSSelfSigned {
+		generatedCert, generatedKey, err := ensureSelfSignedCert(app.DataDir())
+		if err != nil {
+			return nil, err
+		}
+		certPath, keyPath = generatedCert, generatedKey
+	}
+	if useTLS {
+		if _, err := tls.LoadX509KeyPair(certPath, keyPath); err != nil {
+			return nil, fmt.Errorf("could not load the TLS certificate: %w", err)
+		}
+	}
+
 	handler := withSecurity(withDashboardAuth(app, withLocalJSONGuard(newDashboardHandler(app, onQuit))))
 	var (
 		listener net.Listener
@@ -88,16 +114,31 @@ func startDashboard(app *App, onQuit func(), listen string) (*dashboardServer, e
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+		server.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
 	go func() {
-		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			fmt.Fprintln(os.Stderr, "Dashboard server stopped:", err)
+		var serveErr error
+		if useTLS {
+			serveErr = server.ServeTLS(listener, certPath, keyPath)
+		} else {
+			serveErr = server.Serve(listener)
+		}
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			fmt.Fprintln(os.Stderr, "Dashboard server stopped:", serveErr)
 		}
 	}()
-	return &dashboardServer{app: app, server: server, port: port, host: host}, nil
+	return &dashboardServer{app: app, server: server, port: port, host: host, scheme: scheme}, nil
 }
 
 func (s *dashboardServer) URL() string {
-	return fmt.Sprintf("http://%s/", net.JoinHostPort(s.host, strconv.Itoa(s.port)))
+	scheme := s.scheme
+	if scheme == "" {
+		scheme = "http"
+	}
+	return fmt.Sprintf("%s://%s/", scheme, net.JoinHostPort(s.host, strconv.Itoa(s.port)))
 }
 
 func (s *dashboardServer) Shutdown(ctx context.Context) {
@@ -109,6 +150,10 @@ func (s *dashboardServer) Shutdown(ctx context.Context) {
 // bootDashboard performs the shared constructor/start/listener sequence for
 // the dashboard server and the Windows tray app.
 func bootDashboard(configPath, listen string) (*App, *dashboardServer, chan struct{}, context.CancelFunc, error) {
+	return bootDashboardWithOptions(configPath, listen, serverOptions{})
+}
+
+func bootDashboardWithOptions(configPath, listen string, options serverOptions) (*App, *dashboardServer, chan struct{}, context.CancelFunc, error) {
 	app, err := NewApp(configPath)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -119,12 +164,12 @@ func bootDashboard(configPath, listen string) (*App, *dashboardServer, chan stru
 	ctx, cancel := context.WithCancel(context.Background())
 	app.Start(ctx)
 	quit := make(chan struct{}, 1)
-	dashboard, err := startDashboard(app, func() {
+	dashboard, err := startDashboardWithOptions(app, func() {
 		select {
 		case quit <- struct{}{}:
 		default:
 		}
-	}, listen)
+	}, listen, options)
 	if err != nil {
 		cancel()
 		return nil, nil, nil, nil, err
@@ -135,6 +180,10 @@ func bootDashboard(configPath, listen string) (*App, *dashboardServer, chan stru
 // runDashboardServer owns both dashboard launch modes: a headless --serve
 // process and a desktop launch that also opens the browser.
 func runDashboardServer(configPath, listen string, openDashboard bool) int {
+	return runDashboardServerWithOptions(configPath, listen, openDashboard, serverOptions{})
+}
+
+func runDashboardServerWithOptions(configPath, listen string, openDashboard bool, options serverOptions) int {
 	prepareConsole()
 	release, alreadyRunning, err := acquireInstanceLockWithRestartWait(instanceLockPath(configPath))
 	if err != nil {
@@ -151,7 +200,7 @@ func runDashboardServer(configPath, listen string, openDashboard bool) int {
 		return 0
 	}
 
-	app, dashboard, quit, cancel, err := bootDashboard(configPath, listen)
+	app, dashboard, quit, cancel, err := bootDashboardWithOptions(configPath, listen, options)
 	if err != nil {
 		return cliError(err)
 	}
@@ -182,17 +231,24 @@ func runDashboardServer(configPath, listen string, openDashboard bool) int {
 }
 
 type webhookRequest struct {
-	Label         string           `json:"label"`
-	URL           string           `json:"url"`
-	RoleIDs       []string         `json:"role_ids"`
-	Enabled       *bool            `json:"enabled"`
-	Template      Template         `json:"template"`
-	Username      string           `json:"username"`
-	AvatarURL     string           `json:"avatar_url"`
-	ThreadID      string           `json:"thread_id"`
-	Buttons       []TemplateButton `json:"buttons"`
-	UpdateSeconds int              `json:"update_seconds"`
-	Cleanup       CleanupSettings  `json:"cleanup"`
+	Label            string            `json:"label"`
+	URL              string            `json:"url"`
+	RoleIDs          []string          `json:"role_ids"`
+	Enabled          *bool             `json:"enabled"`
+	Template         Template          `json:"template"`
+	Username         string            `json:"username"`
+	AvatarURL        string            `json:"avatar_url"`
+	ThreadID         string            `json:"thread_id"`
+	Buttons          []TemplateButton  `json:"buttons"`
+	UpdateSeconds    int               `json:"update_seconds"`
+	Cleanup          CleanupSettings   `json:"cleanup"`
+	ThreadName       string            `json:"thread_name"`
+	MentionRules     *MentionRules     `json:"mention_rules"`
+	TemplateVariants []TemplateVariant `json:"template_variants"`
+	ViewerMilestones []int             `json:"viewer_milestones"`
+	UpdateOnChange   bool              `json:"update_on_change"`
+	ReminderMinutes  int               `json:"reminder_minutes"`
+	ReminderTemplate *Template         `json:"reminder_template"`
 }
 
 func (r webhookRequest) input(defaultEnabled bool) WebhookInput {
@@ -201,17 +257,24 @@ func (r webhookRequest) input(defaultEnabled bool) WebhookInput {
 		enabled = *r.Enabled
 	}
 	return WebhookInput{
-		Label:         r.Label,
-		URL:           r.URL,
-		RoleIDs:       r.RoleIDs,
-		Enabled:       enabled,
-		Template:      r.Template,
-		Username:      r.Username,
-		AvatarURL:     r.AvatarURL,
-		ThreadID:      r.ThreadID,
-		Buttons:       r.Buttons,
-		UpdateSeconds: r.UpdateSeconds,
-		Cleanup:       r.Cleanup,
+		Label:            r.Label,
+		URL:              r.URL,
+		RoleIDs:          r.RoleIDs,
+		Enabled:          enabled,
+		Template:         r.Template,
+		Username:         r.Username,
+		AvatarURL:        r.AvatarURL,
+		ThreadID:         r.ThreadID,
+		Buttons:          r.Buttons,
+		UpdateSeconds:    r.UpdateSeconds,
+		Cleanup:          r.Cleanup,
+		ThreadName:       r.ThreadName,
+		MentionRules:     r.MentionRules,
+		TemplateVariants: r.TemplateVariants,
+		ViewerMilestones: r.ViewerMilestones,
+		UpdateOnChange:   r.UpdateOnChange,
+		ReminderMinutes:  r.ReminderMinutes,
+		ReminderTemplate: r.ReminderTemplate,
 	}
 }
 
@@ -250,7 +313,7 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, app.StateSnapshot())
+		writeJSON(w, http.StatusOK, app.StatePayload())
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -265,6 +328,10 @@ func newDashboardHandler(app *App, onQuit func()) http.Handler {
 	registerWebhookRoutes(mux, app)
 	registerSettingsRoutes(mux, app)
 	registerConfigRoutes(mux, app, onQuit)
+	registerUndoRoutes(mux, app)
+	registerBackupRoutes(mux, app)
+	registerEventRoutes(mux, app)
+	registerMetricsRoutes(mux, app)
 	return mux
 }
 
@@ -342,7 +409,7 @@ func writeMutationError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errChannelNotFound), errors.Is(err, errDestinationNotFound):
 		writeAPIError(w, http.StatusNotFound, err)
-	case errors.Is(err, errCheckInProgress):
+	case errors.Is(err, errCheckInProgress), errors.Is(err, errRevisionConflict), errors.Is(err, errUndoUnavailable):
 		writeAPIError(w, http.StatusConflict, err)
 	case errors.Is(err, errStateSave):
 		writeAPIError(w, http.StatusInternalServerError, err)

@@ -129,17 +129,18 @@ func withDashboardAuth(app *App, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			now := time.Now()
-			if authBlocked(authClientKey(r.RemoteAddr), now) {
+			client := clientIP(r, app.effectiveTrustedProxies())
+			if authBlocked(client, now) {
 				w.Header().Set("Retry-After", "900")
 				writeAPIError(w, http.StatusTooManyRequests, errors.New("too many failed token attempts"))
 				return
 			}
 			if !app.dashboardTokenValid(r) {
-				recordAuthFailure(authClientKey(r.RemoteAddr), now)
+				recordAuthFailure(client, now)
 				writeAPIError(w, http.StatusUnauthorized, errors.New("dashboard token required"))
 				return
 			}
-			clearAuthFailures(authClientKey(r.RemoteAddr))
+			clearAuthFailures(client)
 		}
 		next.ServeHTTP(w, r)
 	})

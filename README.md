@@ -290,15 +290,17 @@ minimum is 30 seconds. Very short streams can still be missed by polling.
 | | |
 | --- | --- |
 | **Latest published release** | [GitHub Releases](https://github.com/ausbitbank/twitch-live-notifier/releases/latest) — the release badge above shows the current tag |
-| **`main` branch** | Post-v2.7.1; CI is green |
-| **Next release** | v2.8.0 / future focus |
+| **`main` branch** | Released v2.8.0; CI is green |
+| **Next release** | v2.9.0 or later — see [docs/roadmap.md](docs/roadmap.md) |
 | **Roadmap** | [docs/roadmap.md](docs/roadmap.md) |
 | **Changelog** | [CHANGELOG.md](CHANGELOG.md) |
 
-The latest release includes no-login follows import, batched Twitch checks,
-checksum-verified auto-update with inline release notes, bulk streamer routing
-and matrix controls, first-run onboarding, delivery insights/history with CSV
-export, message presets, and redacted diagnostics.
+The latest release includes adaptive polling, schedule reminders, missed-stream
+catch-up, ops alerts, groups, encrypted snapshots and undo, dashboard SSE and
+Prometheus metrics, HTTPS/trusted-proxy flags, native service installation, and
+all earlier v2.x features such as no-login follows import, checksum-verified
+auto-update, bulk routing controls, delivery history, message presets, and
+redacted diagnostics.
 
 ## Feature list
 
@@ -325,6 +327,9 @@ Features are in the latest release or on `main`.
 - Duplicate a destination from its card or the editor.
 - Test a saved webhook or the URL, identity, and thread currently in the
   destination editor; send a last-stream sample or run a check immediately.
+- Streamer groups (up to 10 labels per streamer) with rename/delete and bulk
+  add/remove/set group actions.
+- Bulk-action dry run with route-loss warnings before destructive bulk changes.
 
 ### Messages and Discord
 
@@ -337,11 +342,17 @@ Features are in the latest release or on `main`.
 - Placeholders for streamer, title, game, URL, VOD, thumbnail, viewers, start
   time, live duration, destination label, and channel login.
 - Conditional fallbacks such as `{game|Just Chatting}`.
-- Per-route template overrides.
+- Per-route template overrides and per-game template variants per destination
+  (route template > game variant > destination template).
+- Preflight template checks for placeholders, colour, empty content, Discord
+  length limits, fields, and mention warnings, including routes, variants, and
+  cleanup templates.
 - Custom embed fields and configurable field order.
 - Template import/export and duplicate-destination workflow.
 - Per-destination webhook name and avatar overrides.
-- Post into an existing Discord thread or forum post with a thread ID.
+- Post into an existing Discord thread or forum post with a thread ID, or
+  create a per-stream forum thread with `thread_name` on a destination or
+  route; the stored thread ID keeps later edits and cleanup in that thread.
 - Up to five link buttons with placeholders in labels and URLs.
 
 ### Stream lifecycle
@@ -350,9 +361,16 @@ Features are in the latest release or on `main`.
   streamer→destination route.
 - Edit the same live message at a configurable interval so viewers/title/game
   stay current.
+- `update_on_change` edits the live message as soon as the title or game changes
+  instead of waiting for the interval; edits never ping.
+- Optional viewer milestone follow-up messages, sent once per stream after the
+  starting viewer baseline is known and never pinging.
 - On stream end: leave the live post, delete it, edit it into an ended message,
   or post a separate ended message.
 - Ended messages can include the last title/game and `{vod}` link.
+- Ended messages can backfill `{vod}` once Twitch publishes it
+  (`cleanup.backfill_vod`) and auto-delete after a delay
+  (`cleanup.expire_after_seconds`).
 - Cleanup and edit failures are logged and retried without blocking the next
   stream.
 
@@ -363,6 +381,8 @@ Features are in the latest release or on `main`.
 - `allowed_mentions` contains only configured users/roles.
 - `@everyone` and `@here` are blocked by default and require an explicit
   per-destination opt-in with confirmation.
+- Per-destination mention rules (`always`, `first_of_day`, or `none`) with an
+  optional game allowlist and cooldown between pings.
 - Preview lists exactly what will ping and warns about blocked mentions.
 
 ### Filters and timing
@@ -375,6 +395,11 @@ Features are in the latest release or on `main`.
 - Allowed weekdays.
 - Per-streamer cooldown between new-stream alerts.
 - Optional first-stream-of-the-day mode.
+- Per-route filters layered over streamer filters; a route can skip a stream
+  while other routes still post.
+- Optional going-live-soon reminders from Twitch's public schedule with
+  per-destination `reminder_minutes` (5–720) and `reminder_template`; reminders
+  respect streamer and route filters.
 - Filtered streams still update live status and keep dedupe intact.
 
 ### Reliability
@@ -390,7 +415,18 @@ Features are in the latest release or on `main`.
 - `401`/`403`/`404` destinations are marked invalid and skipped until repaired.
 - Per-destination last success, last error, failure count, and invalid state.
 - Cross-platform single-instance locking.
-- `/healthz` with liveness, last-check age, uptime, pause state, and counts.
+- `/healthz` with liveness, last-check age, uptime, pause state, counts,
+  `last_wake_at`, `consecutive_check_failures`, and `ops_alert_active`.
+- Adaptive polling: 30 seconds while any streamer is live, 45 seconds for 5
+  minutes after going offline, and the configured interval with per-channel
+  jitter otherwise; suspend/resume gaps trigger an immediate check.
+- Optional missed-stream catch-up at startup (`catch_up_missed`: off, note, or
+  post) for broadcasts started in the last 12 hours, deduped and without pings.
+- Optional ops-alert watchdog (`ops_alerts`) to a Discord webhook for stale
+  checks, repeated failures, and invalid destinations, with cooldown, recovery
+  messages, and an optional heartbeat GET URL.
+- Dashboard change stream (`GET /api/events`, SSE) and Prometheus metrics
+  (`GET /api/metrics`).
 - 15-minute check timeout for scheduled and manual checks.
 
 ### Operations and updates
@@ -406,6 +442,16 @@ Features are in the latest release or on `main`.
   [Delivery history and diagnostics](docs/diagnostics.md).
 - Checksum-verified in-app auto-update with progress, restart, and rollback.
   Release notes appear inline in Settings.
+- Undo for destructive changes (up to 20 in memory) with stale-revision
+  rejection; destructive actions ask for confirmation, and bulk actions preview
+  route-loss warnings first.
+- Encrypted automatic config snapshots (up to 10 in `config-backups/`) and
+  passphrase-encrypted backup export/import via the API.
+- Optional HTTPS (`--tls-cert`/`--tls-key` or `--tls-self-signed`) and
+  `--trusted-proxies` for reverse-proxy deployments.
+- Native background service commands: `--install-service`,
+  `--uninstall-service`, and `--service-status` (systemd user unit on Linux,
+  LaunchAgent on macOS, scheduled task on Windows).
 - Dark, light, or system theme.
 - Quick pause/resume from the sidebar; manual checks still work while paused.
 - Live cards show the current Twitch thumbnail, game, viewers, and stream title.
@@ -421,6 +467,12 @@ Features are in the latest release or on `main`.
   a private fallback key file.
 - Redacted-by-default config export, explicit with-secrets export, and restore
   from Settings.
+- Passphrase-encrypted backup export/import with AES-256-GCM and
+  PBKDF2-HMAC-SHA256 (600,000 iterations), plus encrypted automatic snapshots.
+- `trusted_proxies` setting and `--trusted-proxies`: `X-Forwarded-For` is read
+  right-to-left only when the direct peer is a trusted proxy, for API auth
+  throttling.
+- `language` setting accepts `en`, `de`, `es`, `fr`, `pt-BR`, or `ja`.
 - Optional dashboard token for API access when the dashboard is exposed beyond
   loopback.
 - Update checks can be disabled; verified auto-update only runs when you click
@@ -443,12 +495,22 @@ Features are in the latest release or on `main`.
 
 - **The app and host must stay online.** This is the most important operational
   requirement. A sleeping laptop or stopped container cannot post alerts.
-- Polling defaults to 2 minutes, so very short streams can be missed. Batched
-  checks keep large streamer lists within the window, but they are still polls.
+- Polling defaults to 2 minutes for idle streamers and adapts to 30 seconds
+  while a streamer is live and 45 seconds for 5 minutes after going offline;
+  very short streams can still be missed when idle or while the machine sleeps.
+  Batched checks keep large streamer lists within the window, but they are
+  still polls.
 - Twitch can change its private web endpoint or public web client ID. If that
   happens, the app needs an update.
 - Live-role automation and Discord scheduled-event sync are not implemented;
-  those need an optional bot mode.
+  those need an optional bot mode. Going-live-soon reminders only read Twitch's
+  public schedule and post a Discord message.
+- Undo keeps up to 20 destructive changes in memory for the running process and
+  does not survive a restart; automatic snapshots are the restart-safe path.
+- Encrypted snapshots and backup exports include webhook URLs and secrets;
+  protect the settings folder, `backup.key`, and encrypted backups.
+- `--tls-self-signed` is for local use and browsers will warn about the
+  certificate; list only proxies you control in `--trusted-proxies`.
 - The dashboard has no login by default. Set a dashboard token if needed, keep it
   on loopback, or put it behind an authenticating reverse proxy. Do not publish
   port 8787 directly.
@@ -478,11 +540,24 @@ Features are in the latest release or on `main`.
   OAuth token or bot is used. Checks are batched with aliased queries.
 - Discord delivery uses webhook `POST`, `PATCH`, and `DELETE` calls.
 - Monitoring runs in the app process, not in the browser tab.
-- Default poll interval: **120 seconds**; minimum 30 seconds.
+- Default poll interval: **120 seconds**; minimum 30 seconds. Adaptive lanes
+  run every 30 seconds while any enabled streamer is live and every 45 seconds
+  for 5 minutes after going offline; idle channels use the configured interval
+  with deterministic per-channel jitter and are checked together.
+- After a suspend/sleep gap longer than twice the expected interval, `/healthz`
+  records `last_wake_at` and monitoring checks immediately.
+- Optional ops alerts post to `Settings.OpsAlerts.WebhookURL` for stale checks,
+  repeated check failures, and invalid destinations; `HeartbeatURL` receives a
+  GET after clean checks.
 - Updates use a release manifest and SHA-256 verification; the previous binary
   or bundle is kept for rollback.
 - Delivery history is stored in `delivery-history.json` and capped at 1,000
   entries. Diagnostics are redacted.
+- Optional HTTPS can use `--tls-cert` and `--tls-key`, or `--tls-self-signed`
+  to store a generated ECDSA P-256 certificate under the settings folder's
+  `tls/` directory (0600). With TLS enabled and no explicit URL, `--healthcheck`
+  probes `https://` and accepts the local self-signed certificate only in
+  self-signed mode.
 - Single instance per settings file: Unix `flock`, Windows named mutex.
 
 </details>
@@ -498,13 +573,22 @@ Features are in the latest release or on `main`.
 | Docker | `/data/` in the `twitch-live-data` volume |
 
 The folder contains `config.json`, `secrets.json`, `delivery-history.json`, and
-(when no OS keyring is available) `secret.key`. Config schema is version 4;
-version 3 configs load automatically. Delivery history contains streamer and
-destination labels plus outcomes, never webhook URLs or tokens.
+(when no OS keyring is available) `secret.key`. Config schema is version 5;
+older configs are normalized and upgraded on load. Delivery history contains
+streamer and destination labels plus outcomes, never webhook URLs, tokens, or
+secret IDs. The folder also holds `config-backups/` for automatic encrypted
+snapshots and `tls/` when `--tls-self-signed` is used.
 
 **Download backup** redacts webhook URLs. **With secrets** includes them and
 should be treated like a password. **Restore backup** imports a backup; redacted
 webhook URLs must be re-entered. Backups never include the dashboard token.
+
+Automatic snapshots (up to 10) are encrypted with a per-install `backup.key`
+and can be listed, restored, or deleted through the API. `POST
+/api/backup/export` returns a passphrase-encrypted `.tldbackup` file, and `POST
+/api/backup/import` restores one; passphrases must be at least 8 characters.
+Snapshots and with-secrets exports contain webhook URLs, so treat them as
+secrets.
 
 Set a dashboard token under **Settings** if the dashboard is exposed beyond
 loopback. `/healthz` stays public for Docker health checks.
@@ -525,6 +609,13 @@ loopback. `/healthz` stays public for Docker health checks.
   dashboard.
 - `401`/`403`/`404` mark a destination invalid and skip it until the URL changes
   or a test succeeds.
+- Adaptive polling uses 30 seconds while live, 45 seconds for 5 minutes after
+  going offline, and the configured interval with deterministic jitter while
+  idle.
+- Per-route filters layer over streamer filters; a skipped route records a
+  filtered outcome while other routes continue.
+- Schedule reminders, catch-up posts, viewer milestones, `update_on_change`
+  edits, and ended-message cleanup suppress pings.
 - Scheduled and manual checks have a 15-minute timeout.
 - Twitch checks are batched; Discord posting still runs sequentially within a
   check to respect per-webhook rate limits. A persistent post queue/worker pool
@@ -554,6 +645,15 @@ TwitchLiveNotifier[.exe] --healthcheck
 
 TwitchLiveNotifier[.exe] --doctor
     Print redacted diagnostics JSON and exit.
+
+TwitchLiveNotifier[.exe] --install-service
+    Install and start the native background service for this config.
+
+TwitchLiveNotifier[.exe] --uninstall-service
+    Stop and remove the native background service.
+
+TwitchLiveNotifier[.exe] --service-status
+    Show the native background service status.
 ```
 
 | Option | Description |
@@ -561,6 +661,13 @@ TwitchLiveNotifier[.exe] --doctor
 | `--config PATH` | Use a custom settings file. |
 | `--listen ADDR` | Dashboard listen address, e.g. `127.0.0.1:8787` or `0.0.0.0:8787`. |
 | `--healthcheck-url URL` | Health URL used by `--healthcheck`. |
+| `--tls-cert PATH` | HTTPS certificate PEM; requires `--tls-key`. |
+| `--tls-key PATH` | HTTPS private key PEM; requires `--tls-cert`. |
+| `--tls-self-signed` | Serve HTTPS with a generated/persisted local self-signed certificate; conflicts with cert/key. |
+| `--trusted-proxies LIST` | Comma-separated proxy IPs/CIDRs allowed to supply `X-Forwarded-For` for API auth throttling. |
+| `--install-service` | Install and start the native background service. |
+| `--uninstall-service` | Stop and remove the native background service. |
+| `--service-status` | Show the native background service status. |
 | `--doctor` | Print redacted diagnostics JSON and exit. |
 | `--version` | Print the version. |
 | `--help`, `-h` | Show help. |
@@ -581,6 +688,8 @@ TwitchLiveNotifier[.exe] --doctor
 | `{viewers}` | Viewer count with thousands separators |
 | `{started}` | Stream start date and time |
 | `{live_for}` | How long the stream has been live, or `Ended` for a sample |
+| `{scheduled_start}` | Scheduled start time for upcoming streams |
+| `{starts_in}` | Time until an upcoming stream starts |
 | `{webhook}` | Destination label |
 | `{channel}` | Twitch login name |
 | `{discord_mention}` | The streamer's Discord ping, or `@DisplayName` if no ID is set |
@@ -593,6 +702,22 @@ placeholder is empty.
 
 <details>
 <summary><strong>Running as a service</strong></summary>
+
+On Linux, macOS, and Windows, `--install-service` installs and starts a native
+background service for the current executable and config file;
+`--uninstall-service` stops and removes it, and `--service-status` reports its
+state:
+
+```bash
+TwitchLiveNotifier-linux-amd64 --install-service
+TwitchLiveNotifier-linux-amd64 --service-status
+TwitchLiveNotifier-linux-amd64 --uninstall-service
+```
+
+Linux uses a hardened systemd user unit named `twitch-live-notifier.service`.
+macOS uses a LaunchAgent named `com.twitchlivenotifier` with logs under the
+settings folder's `logs/` directory. Windows uses a logon scheduled task. The
+manual unit and plist below remain alternative setups.
 
 Linux systemd user unit:
 
@@ -644,15 +769,28 @@ Save it as `~/Library/LaunchAgents/com.twitch-live-to-discord.plist`, then run
 <details>
 <summary><strong>HTTP API</strong></summary>
 
-- `GET /api/state` — full dashboard state.
-- `GET /healthz` — monitor health, last check, counts; HTTP 200/503.
-- `POST /api/channels`, `PUT/DELETE /api/channels/{id}` — streamers, routing,
-  Discord pings, filters.
+- `GET /api/state` — full dashboard state, including `revision`,
+  `undo_available`, and `undo_label`.
+- `GET /healthz` — monitor health, last check, counts, and wake/failure/ops-alert
+  fields; HTTP 200/503.
+- `GET /api/events` — SSE stream: `hello` revision event, revision change
+  events, and a 20-second heartbeat.
+- `GET /api/metrics` — Prometheus text metrics.
+- `POST /api/channels`, `PUT/DELETE /api/channels/{id}` — streamers, groups,
+  routing, Discord pings, filters.
 - `POST /api/channels/{id}/check`, `/sample` — immediate check or sample post.
+- `GET /api/groups`, `POST /api/groups/rename`, `POST /api/groups/delete` —
+  streamer groups.
 - `PUT /api/channels/{id}/destinations` — destination routing.
-- `PUT /api/channels/{id}/destinations/{webhookID}` — route template override.
+- `PUT /api/channels/{id}/destinations/{webhookID}` — route overrides (template,
+  filters, thread target/name, identity, buttons, cleanup). Omitted fields stay
+  unchanged; `null`/`clear_filters`/`clear_cleanup` clear optional objects,
+  empty strings clear text overrides, and `reset: true` clears all route
+  overrides.
 - `POST /api/channels/import`, `POST /api/channels/bulk-action` — paste/file
-  import and bulk enable/disable/delete/assign/unassign.
+  import and bulk enable/disable/delete/assign/unassign/group actions.
+- `POST /api/channels/bulk-plan` — dry-run bulk action with route-loss
+  warnings.
 - `GET /follows-helper`, `POST /api/twitch/imports` — local follows helper and
   optional device-code import.
 - `GET/POST/DELETE /api/twitch/imports/{id}`, `POST /api/twitch/imports/{id}/import`
@@ -669,6 +807,12 @@ Save it as `~/Library/LaunchAgents/com.twitch-live-to-discord.plist`, then run
 - `GET /api/updates`, `POST /api/updates/check` — update status.
 - `GET/POST /api/updates/install` — poll or start the in-app update.
 - `GET /api/config/export`, `POST /api/config/import` — backups.
+- `POST /api/backup/export`, `POST /api/backup/import` — passphrase-encrypted
+  backup export/import.
+- `GET /api/backups`, `POST /api/backups/{name}/restore`,
+  `DELETE /api/backups/{name}` — automatic encrypted snapshots.
+- `POST /api/undo` — undo the last destructive change; an optional `revision`
+  rejects stale or unavailable undo with `409`.
 - `PUT /api/dashboard-token` — optional API token.
 - `POST /api/check`, `POST /api/pause`, `PUT /api/settings`,
   `/api/open-data-folder`, `/api/quit`.
@@ -698,14 +842,14 @@ Packages:
 
 ```bash
 # Linux .deb / AppImage (AppImage needs appimagetool)
-./packaging/linux/build-deb.sh 2.7.1
-APPIMAGETOOL=/path/to/appimagetool ./packaging/linux/build-appimage.sh 2.7.1
+./packaging/linux/build-deb.sh 2.8.0
+APPIMAGETOOL=/path/to/appimagetool ./packaging/linux/build-appimage.sh 2.8.0
 
 # macOS .app bundle
-./packaging/macos/build-app.sh 2.7.1 arm64 dist/TwitchLiveNotifier-macos-arm64
+./packaging/macos/build-app.sh 2.8.0 arm64 dist/TwitchLiveNotifier-macos-arm64
 
 # Windows installer (on Windows, with Inno Setup 6)
-.\packaging\windows\build-installer.ps1 -Version 2.7.1
+.\packaging\windows\build-installer.ps1 -Version 2.8.0
 ```
 
 Docker:

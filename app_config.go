@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
@@ -29,6 +30,26 @@ func (a *App) SetChannelFilters(id string, filters StreamFilters) error {
 	}
 	a.addActivity(deliveryLevelInfo, "Updated filters for "+name+".")
 	a.triggerCheckBestEffort()
+	return nil
+}
+
+// SetChannelGroups replaces a channel's group tags after normalizing them.
+func (a *App) SetChannelGroups(id string, groups []string) error {
+	normalized := normalizeGroups(groups)
+	name := ""
+	err := a.mutateConfig(func(cfg *Config) error {
+		index := channelIndexIn(cfg, id)
+		if index < 0 {
+			return errChannelNotFound
+		}
+		cfg.Channels[index].Groups = normalized
+		name = cfg.Channels[index].DisplayName
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	a.addActivity(deliveryLevelInfo, "Updated groups for "+name+".")
 	return nil
 }
 
@@ -256,6 +277,188 @@ func (a *App) SetRouteTemplate(channelID, webhookID string, template *Template) 
 	return nil
 }
 
+// RouteOverridesInput describes partial edits to a channel route's overrides.
+// Nil optional fields and false clear flags leave the existing override alone;
+// an empty string explicitly clears that string field.
+type RouteOverridesInput struct {
+	HasTemplate   bool
+	Template      *Template
+	ClearTemplate bool
+	Reset         bool
+
+	Filters      *StreamFilters
+	ClearFilters bool
+
+	ThreadID   *string
+	ThreadName *string
+	Username   *string
+	AvatarURL  *string
+
+	Buttons *[]TemplateButton
+
+	Cleanup      *CleanupSettings
+	ClearCleanup bool
+}
+
+func (a *App) SetRouteOverrides(channelID, webhookID string, input RouteOverridesInput) error {
+	hasTemplateChange := input.HasTemplate || input.Template != nil || input.ClearTemplate
+	hasMutation := hasTemplateChange || input.Filters != nil || input.ClearFilters ||
+		input.ThreadID != nil || input.ThreadName != nil || input.Username != nil ||
+		input.AvatarURL != nil || input.Buttons != nil ||
+		input.Cleanup != nil || input.ClearCleanup
+	if input.Reset && hasMutation {
+		return errors.New("reset cannot be combined with other route overrides")
+	}
+
+	var template *Template
+	if !input.Reset && hasTemplateChange && !input.ClearTemplate && input.Template != nil {
+		validated, err := validateTemplate(*input.Template)
+		if err != nil {
+			return err
+		}
+		template = &validated
+	}
+
+	var filters *StreamFilters
+	if !input.Reset && !input.ClearFilters && input.Filters != nil {
+		validated, err := validateStreamFilters(*input.Filters)
+		if err != nil {
+			return err
+		}
+		filters = &validated
+	}
+
+	var threadID, threadName, username, avatarURL string
+	if !input.Reset {
+		if input.ThreadID != nil {
+			value, err := normalizeThreadID(*input.ThreadID)
+			if err != nil {
+				return err
+			}
+			threadID = value
+		}
+		if input.ThreadName != nil {
+			value, err := normalizeThreadName(*input.ThreadName)
+			if err != nil {
+				return err
+			}
+			threadName = value
+		}
+		if input.Username != nil {
+			value, _, err := normalizeWebhookIdentity(*input.Username, "")
+			if err != nil {
+				return err
+			}
+			username = value
+		}
+		if input.AvatarURL != nil {
+			_, value, err := normalizeWebhookIdentity("", *input.AvatarURL)
+			if err != nil {
+				return err
+			}
+			avatarURL = value
+		}
+	}
+
+	var buttons []TemplateButton
+	if !input.Reset && input.Buttons != nil {
+		normalized, err := normalizeButtons(*input.Buttons)
+		if err != nil {
+			return err
+		}
+		buttons = normalized
+	}
+
+	var cleanup *CleanupSettings
+	if !input.Reset && !input.ClearCleanup && input.Cleanup != nil {
+		validated, err := validateCleanupSettings(*input.Cleanup)
+		if err != nil {
+			return err
+		}
+		cleanup = &validated
+	}
+
+	channelName := ""
+	webhookLabel := ""
+	err := a.mutateConfig(func(cfg *Config) error {
+		channelIndex := channelIndexIn(cfg, channelID)
+		if channelIndex < 0 {
+			return errChannelNotFound
+		}
+		webhookIndex := webhookIndexIn(cfg, webhookID)
+		if webhookIndex < 0 {
+			return errDestinationNotFound
+		}
+		found := false
+		for i := range cfg.Channels[channelIndex].Destinations {
+			destination := &cfg.Channels[channelIndex].Destinations[i]
+			if destination.WebhookID != webhookID {
+				continue
+			}
+			found = true
+			if input.Reset {
+				destination.Template = nil
+				destination.Filters = nil
+				destination.ThreadID = ""
+				destination.ThreadName = ""
+				destination.Username = ""
+				destination.AvatarURL = ""
+				destination.Buttons = nil
+				destination.Cleanup = nil
+			} else {
+				if hasTemplateChange {
+					if input.ClearTemplate || input.Template == nil {
+						destination.Template = nil
+					} else {
+						destination.Template = template
+					}
+				}
+				if input.ClearFilters {
+					destination.Filters = nil
+				} else if input.Filters != nil {
+					destination.Filters = filters
+				}
+				if input.ThreadID != nil {
+					destination.ThreadID = threadID
+				}
+				if input.ThreadName != nil {
+					destination.ThreadName = threadName
+				}
+				if input.Username != nil {
+					destination.Username = username
+				}
+				if input.AvatarURL != nil {
+					destination.AvatarURL = avatarURL
+				}
+				if input.Buttons != nil {
+					destination.Buttons = buttons
+				}
+				if input.ClearCleanup {
+					destination.Cleanup = nil
+				} else if input.Cleanup != nil {
+					destination.Cleanup = cleanup
+				}
+			}
+			break
+		}
+		if !found {
+			return errors.New("this streamer is not connected to that destination")
+		}
+		channelName = cfg.Channels[channelIndex].DisplayName
+		webhookLabel = cfg.Webhooks[webhookIndex].Label
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if input.Reset {
+		a.addActivity(deliveryLevelInfo, fmt.Sprintf("Reset route overrides for %s → %s.", channelName, webhookLabel))
+	} else {
+		a.addActivity(deliveryLevelInfo, fmt.Sprintf("Updated route overrides for %s → %s.", channelName, webhookLabel))
+	}
+	return nil
+}
+
 func (a *App) AddWebhookInput(input WebhookInput) (Webhook, error) {
 	validated, err := validateWebhookInput(input)
 	if err != nil {
@@ -273,18 +476,25 @@ func (a *App) AddWebhookInput(input WebhookInput) (Webhook, error) {
 			}
 		}
 		webhook = Webhook{
-			ID:            newID(),
-			Label:         validated.Label,
-			URL:           validated.URL,
-			Enabled:       validated.Enabled,
-			RoleIDs:       validated.RoleIDs,
-			Template:      validated.Template,
-			Username:      validated.Username,
-			AvatarURL:     validated.AvatarURL,
-			ThreadID:      validated.ThreadID,
-			Buttons:       validated.Buttons,
-			UpdateSeconds: validated.UpdateSeconds,
-			Cleanup:       validated.Cleanup,
+			ID:               newID(),
+			Label:            validated.Label,
+			URL:              validated.URL,
+			Enabled:          validated.Enabled,
+			RoleIDs:          validated.RoleIDs,
+			Template:         validated.Template,
+			Username:         validated.Username,
+			AvatarURL:        validated.AvatarURL,
+			ThreadID:         validated.ThreadID,
+			Buttons:          validated.Buttons,
+			UpdateSeconds:    validated.UpdateSeconds,
+			Cleanup:          validated.Cleanup,
+			ThreadName:       validated.ThreadName,
+			MentionRules:     validated.MentionRules,
+			TemplateVariants: validated.TemplateVariants,
+			ViewerMilestones: validated.ViewerMilestones,
+			UpdateOnChange:   validated.UpdateOnChange,
+			ReminderMinutes:  validated.ReminderMinutes,
+			ReminderTemplate: validated.ReminderTemplate,
 		}
 		firstWebhook := len(cfg.Webhooks) == 0
 		cfg.Webhooks = append(cfg.Webhooks, webhook)
@@ -344,6 +554,13 @@ func (a *App) UpdateWebhookInput(id string, input WebhookInput) (Webhook, error)
 		cfg.Webhooks[index].Buttons = validated.Buttons
 		cfg.Webhooks[index].UpdateSeconds = validated.UpdateSeconds
 		cfg.Webhooks[index].Cleanup = validated.Cleanup
+		cfg.Webhooks[index].ThreadName = validated.ThreadName
+		cfg.Webhooks[index].MentionRules = validated.MentionRules
+		cfg.Webhooks[index].TemplateVariants = validated.TemplateVariants
+		cfg.Webhooks[index].ViewerMilestones = validated.ViewerMilestones
+		cfg.Webhooks[index].UpdateOnChange = validated.UpdateOnChange
+		cfg.Webhooks[index].ReminderMinutes = validated.ReminderMinutes
+		cfg.Webhooks[index].ReminderTemplate = validated.ReminderTemplate
 		if urlChanged || (validated.Enabled && !wasEnabled) {
 			cfg.Webhooks[index].Invalid = false
 			cfg.Webhooks[index].LastError = ""
@@ -411,18 +628,64 @@ func validateWebhookInput(input WebhookInput) (WebhookInput, error) {
 	if err != nil {
 		return WebhookInput{}, err
 	}
+	threadName, err := normalizeThreadName(input.ThreadName)
+	if err != nil {
+		return WebhookInput{}, err
+	}
+	var variants []TemplateVariant
+	if len(input.TemplateVariants) > 0 {
+		variants = make([]TemplateVariant, 0, len(input.TemplateVariants))
+		for _, variant := range input.TemplateVariants {
+			game := strings.TrimSpace(variant.Game)
+			if game == "" {
+				continue
+			}
+			if utf8.RuneCountInString(game) > 100 {
+				return WebhookInput{}, errors.New("variant game names must be 100 characters or fewer")
+			}
+			validated, err := validateTemplate(variant.Template)
+			if err != nil {
+				return WebhookInput{}, fmt.Errorf("template for %s: %w", game, err)
+			}
+			variants = append(variants, TemplateVariant{Game: game, Template: validated})
+		}
+	}
+	variants = normalizeTemplateVariants(variants, template)
+	viewerMilestones := normalizeMilestones(input.ViewerMilestones)
+	mentionRules := normalizeMentionRules(input.MentionRules)
+	reminderMinutes := normalizeReminderMinutes(input.ReminderMinutes)
+	var reminderTemplate *Template
+	if reminderMinutes > 0 {
+		if input.ReminderTemplate == nil {
+			reminderTemplate = normalizeReminderTemplate(nil, reminderMinutes)
+		} else {
+			validated, err := validateTemplate(*input.ReminderTemplate)
+			if err != nil {
+				return WebhookInput{}, fmt.Errorf("reminder message: %w", err)
+			}
+			normalized := normalizeTemplate(validated)
+			reminderTemplate = &normalized
+		}
+	}
 	return WebhookInput{
-		Label:         input.Label,
-		URL:           webhookURL,
-		RoleIDs:       roles,
-		Enabled:       input.Enabled,
-		Template:      template,
-		Username:      username,
-		AvatarURL:     avatar,
-		ThreadID:      threadID,
-		Buttons:       buttons,
-		UpdateSeconds: normalizeUpdateSeconds(input.UpdateSeconds),
-		Cleanup:       cleanup,
+		Label:            input.Label,
+		URL:              webhookURL,
+		RoleIDs:          roles,
+		Enabled:          input.Enabled,
+		Template:         template,
+		Username:         username,
+		AvatarURL:        avatar,
+		ThreadID:         threadID,
+		Buttons:          buttons,
+		UpdateSeconds:    normalizeUpdateSeconds(input.UpdateSeconds),
+		Cleanup:          cleanup,
+		ThreadName:       threadName,
+		MentionRules:     mentionRules,
+		TemplateVariants: variants,
+		ViewerMilestones: viewerMilestones,
+		UpdateOnChange:   input.UpdateOnChange,
+		ReminderMinutes:  reminderMinutes,
+		ReminderTemplate: reminderTemplate,
 	}, nil
 }
 

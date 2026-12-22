@@ -58,6 +58,8 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 		a.addActivity(deliveryLevelInfo, fmt.Sprintf("%s went offline.", displayNameFor(user, channel.Login)))
 	}
 
+	a.processEndedRecords(ctx, channel, webhooks, user, now)
+
 	if !status.Live {
 		a.cleanupLiveMessages(ctx, channel, webhooks, streamInfoFromTwitch(user, false), now, "")
 		return 0, nil
@@ -81,7 +83,7 @@ func (a *App) checkChannelFetched(ctx context.Context, channel Channel, webhooks
 		return 0, nil
 	}
 
-	posted, postErrors := a.deliverToDestinations(ctx, channel, webhooks, info, now)
+	posted, postErrors := a.deliverToDestinations(ctx, channel, webhooks, info, now, previous)
 	if len(postErrors) > 0 {
 		a.mu.Lock()
 		status = a.statuses[channel.ID]
@@ -120,7 +122,7 @@ func (a *App) applyChannelStatus(channel Channel, user *twitchUser, status Chann
 }
 
 // deliverToDestinations posts or updates every eligible destination for one live stream.
-func (a *App) deliverToDestinations(ctx context.Context, channel Channel, webhooks []Webhook, info StreamInfo, now time.Time) (int, destinationErrors) {
+func (a *App) deliverToDestinations(ctx context.Context, channel Channel, webhooks []Webhook, info StreamInfo, now time.Time, previous ChannelStatus) (int, destinationErrors) {
 	posted := 0
 	var postErrors destinationErrors
 	for _, destination := range channel.Destinations {
@@ -128,16 +130,31 @@ func (a *App) deliverToDestinations(ctx context.Context, channel Channel, webhoo
 		if webhook == nil || !webhook.Enabled || webhook.Invalid {
 			continue
 		}
+		if allowed, reason := MatchRouteFilters(channel, destination, info, now); !allowed {
+			record := deliveryRecordFor(channel, *webhook, info)
+			record.Kind = deliveryKindFiltered
+			record.Level = deliveryLevelInfo
+			record.Reason = "route filter: " + reason
+			a.recordDelivery(record)
+			continue
+		}
 		if destinationRateLimited(destination, time.Now()) {
 			continue
 		}
+		route := routeSettingsFor(destination, *webhook, info.Game)
 		if destination.LastStreamID != "" && destination.LastStreamID == info.StreamID {
-			a.markLiveSnapshot(channel.ID, webhook.ID, info)
-			a.maybeUpdateLiveMessage(ctx, channel, destination, *webhook, info, now)
+			changed := liveSnapshotChanged(destination.LiveMessage, info)
+			edited := a.updateLiveMessageIfNeeded(ctx, channel, destination, *webhook, route, info, now, changed)
+			if edited || !(webhook.UpdateOnChange && changed) {
+				a.markLiveSnapshot(channel.ID, webhook.ID, info)
+			}
+			a.maybePostMilestones(ctx, channel, destination, *webhook, route, info, previous, now)
 			continue
 		}
 
-		result, postErr := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, buildPayloadForDestination(*webhook, &destination, info, now, false), discordWebhookOptions{ThreadID: webhook.ThreadID})
+		payload, _ := buildDeliveryPayload(*webhook, route, channel, info, now, false)
+		options := threadPostOptions(route, *webhook, info, now)
+		result, postErr := postDiscordContextWithOptions(a.discordLimiter, ctx, webhook.URL, payload, options)
 		if postErr != nil {
 			a.recordDiscordFailure(channel, *webhook, info, postFailure(), postErr)
 			postErrors = append(postErrors, destinationError{Label: webhook.Label, Err: postErr})
@@ -145,7 +162,8 @@ func (a *App) deliverToDestinations(ctx context.Context, channel Channel, webhoo
 		}
 		a.clearDestinationRateLimit(channel.ID, webhook.ID)
 		a.recordWebhookSuccess(webhook.ID)
-		a.markPosted(channel.ID, webhook.ID, info, result.MessageID, webhook.URL, webhook.ThreadID, now)
+		threadID := postedThreadID(route, options, result)
+		a.markPosted(channel.ID, webhook.ID, info, result.MessageID, webhook.URL, threadID, now, payloadPinged(payload))
 		posted++
 		a.addActivity(deliveryLevelSuccess, fmt.Sprintf("Posted %q to %s.", info.Title, webhook.Label))
 		record := deliveryRecordFor(channel, *webhook, info)
@@ -213,7 +231,9 @@ func (a *App) cleanupLiveMessages(ctx context.Context, channel Channel, webhooks
 		if !webhook.Enabled {
 			continue
 		}
-		mode := normalizeCleanupSettings(webhook.Cleanup).Mode
+		info := cleanupInfo(record, fallback)
+		route := routeSettingsFor(destination, *webhook, info.Game)
+		mode := route.Cleanup.Mode
 		if mode == cleanupOff && !replacing {
 			// Cleanup is off; leave the original message untouched and forget
 			// it so it is not retried forever.
@@ -223,9 +243,9 @@ func (a *App) cleanupLiveMessages(ctx context.Context, channel Channel, webhooks
 		if mode != cleanupOff && destinationRateLimited(destination, time.Now()) {
 			continue
 		}
-		clear, err := a.applyCleanup(ctx, *webhook, destination, fallback, now)
+		clear, err := a.applyCleanup(ctx, channel, *webhook, destination, route, fallback, now)
 		if err != nil {
-			a.recordDiscordFailure(channel, *webhook, cleanupInfo(record, fallback), cleanupFailure(mode, record.MessageID), err)
+			a.recordDiscordFailure(channel, *webhook, info, cleanupFailure(mode, record.MessageID), err)
 		} else if mode != cleanupOff {
 			a.clearDestinationRateLimit(channel.ID, webhook.ID)
 			copy := cleanupCopyFor(mode)
@@ -269,23 +289,27 @@ func cleanupVerb(mode CleanupMode) string {
 }
 
 // cleanupPayload resolves the cleanup template once for edit/post modes.
-func cleanupPayload(webhook Webhook, destination Destination, cleanup CleanupSettings, info StreamInfo, now time.Time) discordWebhookPayload {
-	template := routeTemplateFor(webhook, &destination)
+func cleanupPayload(webhook Webhook, route routeSettings, cleanup CleanupSettings, info StreamInfo, now time.Time) discordWebhookPayload {
+	template := normalizeTemplate(route.Template)
 	if cleanup.Template != nil {
-		template = *cleanup.Template
+		template = *normalizeEndedTemplate(*cleanup.Template)
 	}
-	return buildPayloadWithTemplate(webhook, template, info, now, false)
+	payloadRoute := route
+	payloadRoute.Template = template
+	payload := buildPayloadForRoute(webhook, payloadRoute, info, now, false, mentionPlan{})
+	payload.AllowedMentions = &discordAllowedMentions{Parse: []string{}}
+	return payload
 }
 
 // applyCleanup returns whether the stored record can be forgotten. Transient
 // failures keep it for the next check; permanent credential/target failures
 // drop it so the app does not hammer Discord.
-func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Destination, fallback StreamInfo, now time.Time) (bool, error) {
+func (a *App) applyCleanup(ctx context.Context, channel Channel, webhook Webhook, destination Destination, route routeSettings, fallback StreamInfo, now time.Time) (bool, error) {
 	record := destination.LiveMessage
 	if record == nil || record.MessageID == "" {
 		return true, nil
 	}
-	cleanup := normalizeCleanupSettings(webhook.Cleanup)
+	cleanup := route.Cleanup
 	targetURL := formatutil.FirstNonEmpty(record.WebhookURL, webhook.URL)
 	if targetURL == "" {
 		return true, errors.New("the original webhook URL is no longer available")
@@ -303,18 +327,26 @@ func (a *App) applyCleanup(ctx context.Context, webhook Webhook, destination Des
 		}
 		return true, nil
 	case cleanupEdit:
-		payload := cleanupPayload(webhook, destination, cleanup, info, now)
+		payload := cleanupPayload(webhook, route, cleanup, info, now)
 		payload.Username = ""
 		payload.AvatarURL = ""
-		if _, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID); err != nil {
+		result, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID)
+		if err != nil {
 			return cleanupClearOnError(err), err
 		}
+		messageID := result.MessageID
+		if messageID == "" {
+			messageID = record.MessageID
+		}
+		a.recordEndedCleanup(channel, destination, webhook, cleanup, record, info, messageID, targetURL, threadID, now)
 		return true, nil
 	case cleanupPost:
-		payload := cleanupPayload(webhook, destination, cleanup, info, now)
-		if _, err := postDiscordContextWithOptions(a.discordLimiter, ctx, targetURL, payload, discordWebhookOptions{ThreadID: threadID}); err != nil {
+		payload := cleanupPayload(webhook, route, cleanup, info, now)
+		result, err := postDiscordContextWithOptions(a.discordLimiter, ctx, targetURL, payload, discordWebhookOptions{ThreadID: threadID})
+		if err != nil {
 			return cleanupClearOnError(err), err
 		}
+		a.recordEndedCleanup(channel, destination, webhook, cleanup, record, info, result.MessageID, targetURL, threadID, now)
 		return true, nil
 	default:
 		return true, nil
@@ -353,38 +385,53 @@ func cleanupInfo(record *LiveMessage, fallback StreamInfo) StreamInfo {
 	return info
 }
 
-func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, destination Destination, webhook Webhook, info StreamInfo, now time.Time) {
-	channelID := channel.ID
-	if webhook.UpdateSeconds <= 0 {
-		return
+// liveSnapshotChanged reports whether the current stream title or game
+// differ from the snapshot stored for the posted live message.
+func liveSnapshotChanged(record *LiveMessage, info StreamInfo) bool {
+	if record == nil {
+		return false
 	}
+	return strings.TrimSpace(record.Title) != strings.TrimSpace(info.Title) ||
+		strings.TrimSpace(record.Game) != strings.TrimSpace(info.Game)
+}
+
+func (a *App) updateLiveMessageIfNeeded(ctx context.Context, channel Channel, destination Destination, webhook Webhook, route routeSettings, info StreamInfo, now time.Time, changed bool) bool {
 	if destinationRateLimited(destination, time.Now()) {
-		return
+		return false
 	}
 	record := destination.LiveMessage
 	if record == nil || record.MessageID == "" || record.StreamID != info.StreamID {
-		return
+		return false
 	}
+	immediate := webhook.UpdateOnChange && changed
 	interval := time.Duration(normalizeUpdateSeconds(webhook.UpdateSeconds)) * time.Second
-	if last := parseTime(record.LastEditedAt); !last.IsZero() && now.Sub(last) < interval {
-		return
+	if !immediate {
+		if interval <= 0 {
+			return false
+		}
+		if last := parseTime(record.LastEditedAt); !last.IsZero() && now.Sub(last) < interval {
+			return false
+		}
 	}
 	targetURL := formatutil.FirstNonEmpty(record.WebhookURL, webhook.URL)
 	if targetURL == "" {
-		return
+		return false
 	}
 	threadID := record.ThreadID
-	payload := buildPayloadForDestination(webhook, &destination, info, now, false)
+	payload, _ := buildDeliveryPayload(webhook, route, channel, info, now, false)
 	payload.Username = ""
 	payload.AvatarURL = ""
+	// Edits must never ping, even if the rendered text still contains a
+	// streamer or role mention token.
+	payload.AllowedMentions = &discordAllowedMentions{Parse: []string{}}
 	result, err := editDiscordContext(a.discordLimiter, ctx, targetURL, record.MessageID, payload, threadID)
 	if err != nil {
 		a.recordDiscordFailure(channel, webhook, info, editFailure(record.MessageID), err)
-		return
+		return false
 	}
-	a.clearDestinationRateLimit(channelID, webhook.ID)
+	a.clearDestinationRateLimit(channel.ID, webhook.ID)
 	a.recordWebhookSuccess(webhook.ID)
-	a.markDestinationEdited(channelID, webhook.ID, now)
+	a.markDestinationEdited(channel.ID, webhook.ID, now)
 	a.addActivity(deliveryLevelInfo, fmt.Sprintf("Updated the live message in %s.", webhook.Label))
 	delivery := deliveryRecordFor(channel, webhook, info)
 	delivery.Kind = deliveryKindEdited
@@ -392,9 +439,10 @@ func (a *App) maybeUpdateLiveMessage(ctx context.Context, channel Channel, desti
 	delivery.MessageID = result.MessageID
 	delivery.MessageURL = result.MessageURL()
 	a.recordDelivery(delivery)
+	return true
 }
 
-func (a *App) markPosted(channelID, webhookID string, info StreamInfo, messageID, messageURL, threadID string, now time.Time) {
+func (a *App) markPosted(channelID, webhookID string, info StreamInfo, messageID, messageURL, threadID string, now time.Time, pinged bool) {
 	a.mutateChannelDestination(channelID, webhookID, func(channel *Channel, destination *Destination) bool {
 		timestamp := now.UTC().Format(time.RFC3339)
 		destination.LastStreamID = info.StreamID
@@ -417,6 +465,10 @@ func (a *App) markPosted(channelID, webhookID string, info StreamInfo, messageID
 		channel.LastAlertAt = timestamp
 		channel.LastAlertDate = now.Local().Format("2006-01-02")
 		channel.LastAlertStreamID = info.StreamID
+		if pinged {
+			channel.LastPingDate = now.Local().Format("2006-01-02")
+			channel.LastPingAt = timestamp
+		}
 		return true
 	})
 }
@@ -434,10 +486,16 @@ func (a *App) markLiveSnapshot(channelID, webhookID string, info StreamInfo) {
 		if record == nil || record.StreamID != info.StreamID {
 			return false
 		}
-		changed := formatutil.SetStringIfNotEmpty(&record.Title, info.Title)
-		changed = formatutil.SetStringIfNotEmpty(&record.Game, info.Game) || changed
-		changed = formatutil.SetStringIfNotEmpty(&record.VODURL, info.VODURL) || changed
+		changed := formatutil.SetStringIfNotEmpty(&record.VODURL, info.VODURL)
 		changed = formatutil.SetStringIfNotEmpty(&record.StartedAt, formatOptionalTime(info.StartedAt)) || changed
+		if title := strings.TrimSpace(info.Title); record.Title != title {
+			record.Title = title
+			changed = true
+		}
+		if game := strings.TrimSpace(info.Game); record.Game != game {
+			record.Game = game
+			changed = true
+		}
 		return changed
 	})
 }

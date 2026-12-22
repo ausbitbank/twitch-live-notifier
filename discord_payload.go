@@ -10,29 +10,33 @@ import (
 )
 
 func buildPayload(webhook Webhook, info StreamInfo, now time.Time, example bool) discordWebhookPayload {
-	return buildPayloadWithTemplate(webhook, webhook.Template, info, now, example)
-}
-
-func routeTemplateFor(webhook Webhook, destination *Destination) Template {
-	if destination != nil && destination.Template != nil {
-		template := *destination.Template
-		// Mention controls are destination-wide safety settings, so a route
-		// template cannot silently widen or narrow them.
-		template.PingStreamer = webhook.Template.PingStreamer
-		template.PingRoles = webhook.Template.PingRoles
-		template.AllowEveryone = webhook.Template.AllowEveryone
-		return template
-	}
-	return webhook.Template
+	return buildPayloadForDestination(webhook, nil, info, now, example)
 }
 
 func buildPayloadForDestination(webhook Webhook, destination *Destination, info StreamInfo, now time.Time, example bool) discordWebhookPayload {
-	return buildPayloadWithTemplate(webhook, routeTemplateFor(webhook, destination), info, now, example)
+	dest := Destination{}
+	if destination != nil {
+		dest = *destination
+	}
+	route := routeSettingsFor(dest, webhook, info.Game)
+	plan := mentionPlanFor(webhook, route.Template, info, Channel{}, now)
+	return buildPayloadForRoute(webhook, route, info, now, example, plan)
 }
 
 func buildPayloadWithTemplate(webhook Webhook, rawTemplate Template, info StreamInfo, now time.Time, example bool) discordWebhookPayload {
 	template := normalizeTemplate(rawTemplate)
-	content := renderMessageWithTemplate(template.Content, info, webhook, template, now)
+	route := routeSettingsFor(Destination{}, webhook, info.Game)
+	route.Template = template
+	route.Username = webhook.Username
+	route.AvatarURL = webhook.AvatarURL
+	route.Buttons = webhook.Buttons
+	plan := mentionPlanFor(webhook, template, info, Channel{}, now)
+	return buildPayloadForRoute(webhook, route, info, now, example, plan)
+}
+
+func buildPayloadForRoute(webhook Webhook, route routeSettings, info StreamInfo, now time.Time, example bool, plan mentionPlan) discordWebhookPayload {
+	template := normalizeTemplate(route.Template)
+	content := renderMessageWithPlan(template.Content, info, webhook, template, now, plan)
 	if example {
 		if content != "" {
 			content = "🧪 **Example:** " + content
@@ -42,9 +46,9 @@ func buildPayloadWithTemplate(webhook Webhook, rawTemplate Template, info Stream
 	}
 
 	embed := discordEmbed{
-		Title:       renderMessageWithTemplate(template.EmbedTitle, info, webhook, template, now),
+		Title:       renderMessageWithPlan(template.EmbedTitle, info, webhook, template, now, plan),
 		URL:         info.URL,
-		Description: renderMessageWithTemplate(template.EmbedDescription, info, webhook, template, now),
+		Description: renderMessageWithPlan(template.EmbedDescription, info, webhook, template, now, plan),
 		Timestamp:   now.UTC().Format(time.RFC3339),
 	}
 	if color, err := parseHexColor(template.Color); err == nil {
@@ -85,8 +89,8 @@ func buildPayloadWithTemplate(webhook Webhook, rawTemplate Template, info Stream
 		}
 	}
 	for index, custom := range template.CustomFields {
-		name := strings.TrimSpace(renderMessageWithTemplate(custom.Name, info, webhook, template, now))
-		value := strings.TrimSpace(renderMessageWithTemplate(custom.Value, info, webhook, template, now))
+		name := strings.TrimSpace(renderMessageWithPlan(custom.Name, info, webhook, template, now, plan))
+		value := strings.TrimSpace(renderMessageWithPlan(custom.Value, info, webhook, template, now, plan))
 		if name == "" || value == "" {
 			continue
 		}
@@ -103,7 +107,7 @@ func buildPayloadWithTemplate(webhook Webhook, rawTemplate Template, info Stream
 	if template.ShowImage && strings.TrimSpace(info.Thumbnail) != "" {
 		embed.Image = &discordImage{URL: withCacheBuster(info.Thumbnail)}
 	}
-	footer := renderMessageWithTemplate(template.Footer, info, webhook, template, now)
+	footer := renderMessageWithPlan(template.Footer, info, webhook, template, now, plan)
 	if example {
 		if footer != "" {
 			footer += " • Example"
@@ -117,11 +121,11 @@ func buildPayloadWithTemplate(webhook Webhook, rawTemplate Template, info Stream
 
 	return discordWebhookPayload{
 		Content:         content,
-		Username:        webhook.Username,
-		AvatarURL:       webhook.AvatarURL,
+		Username:        route.Username,
+		AvatarURL:       route.AvatarURL,
 		Embeds:          []discordEmbed{embed},
-		AllowedMentions: allowedMentionsForTemplate(webhook, template, info),
-		Components:      buildLinkComponents(webhook, template, info, now),
+		AllowedMentions: allowedMentionsForPlan(webhook, template, info, plan),
+		Components:      buildLinkComponents(route.Buttons, webhook, template, info, now, plan),
 	}
 }
 
@@ -148,20 +152,20 @@ func orderedFields(fields map[string]discordField, order []string) []discordFiel
 	for _, key := range []string{"game", "viewers", "live"} {
 		appendField(key)
 	}
-	for index := 0; index < maxCustomFields; index++ {
+	for index := range maxCustomFields {
 		appendField(fmt.Sprintf("custom:%d", index))
 	}
 	return result
 }
 
-func buildLinkComponents(webhook Webhook, template Template, info StreamInfo, now time.Time) []discordComponent {
-	if len(webhook.Buttons) == 0 {
+func buildLinkComponents(buttons []TemplateButton, webhook Webhook, template Template, info StreamInfo, now time.Time, plan mentionPlan) []discordComponent {
+	if len(buttons) == 0 {
 		return nil
 	}
-	buttons := make([]discordButton, 0, len(webhook.Buttons))
-	for _, button := range webhook.Buttons {
-		label := strings.TrimSpace(renderMessageWithTemplate(button.Label, info, webhook, template, now))
-		target := strings.TrimSpace(renderMessageWithTemplate(button.URL, info, webhook, template, now))
+	rendered := make([]discordButton, 0, len(buttons))
+	for _, button := range buttons {
+		label := strings.TrimSpace(renderMessageWithPlan(button.Label, info, webhook, template, now, plan))
+		target := strings.TrimSpace(renderMessageWithPlan(button.URL, info, webhook, template, now, plan))
 		if label == "" || target == "" {
 			continue
 		}
@@ -172,12 +176,12 @@ func buildLinkComponents(webhook Webhook, template Template, info StreamInfo, no
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 			continue
 		}
-		buttons = append(buttons, discordButton{Type: 2, Style: 5, Label: label, URL: target})
+		rendered = append(rendered, discordButton{Type: 2, Style: 5, Label: label, URL: target})
 	}
-	if len(buttons) == 0 {
+	if len(rendered) == 0 {
 		return nil
 	}
-	return []discordComponent{{Type: 1, Components: buttons}}
+	return []discordComponent{{Type: 1, Components: rendered}}
 }
 
 func allowedMentionsFor(webhook Webhook, info StreamInfo) *discordAllowedMentions {
@@ -186,13 +190,19 @@ func allowedMentionsFor(webhook Webhook, info StreamInfo) *discordAllowedMention
 
 func allowedMentionsForTemplate(webhook Webhook, rawTemplate Template, info StreamInfo) *discordAllowedMentions {
 	template := normalizeTemplate(rawTemplate)
+	plan := mentionPlanFor(webhook, template, info, Channel{}, time.Now())
+	return allowedMentionsForPlan(webhook, template, info, plan)
+}
+
+func allowedMentionsForPlan(webhook Webhook, template Template, info StreamInfo, plan mentionPlan) *discordAllowedMentions {
+	template = normalizeTemplate(template)
 	allowed := &discordAllowedMentions{Parse: []string{}}
-	if streamerPingEnabled(template) {
+	if plan.Streamer {
 		if id, err := normalizeDiscordID(info.DiscordID); err == nil && id != "" {
 			allowed.Users = []string{id}
 		}
 	}
-	if rolePingEnabled(template) {
+	if plan.Roles {
 		allowed.Roles = sanitizeRoleIDs(webhook.RoleIDs)
 	}
 	if template.AllowEveryone {

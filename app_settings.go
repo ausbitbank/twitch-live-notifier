@@ -7,6 +7,10 @@ import (
 func (a *App) UpdateSettings(settings Settings) error {
 	settings.PollSeconds = normalizePollSeconds(settings.PollSeconds)
 	settings.Theme = normalizeTheme(settings.Theme)
+	settings.Language = normalizeLanguage(settings.Language)
+	settings.CatchUpMissed = normalizeCatchUpMissed(settings.CatchUpMissed)
+	settings.OpsAlerts = normalizeOpsAlerts(settings.OpsAlerts)
+	settings.TrustedProxies = normalizeTrustedProxies(settings.TrustedProxies)
 
 	a.mu.RLock()
 	old := a.cfg.Settings
@@ -25,6 +29,9 @@ func (a *App) UpdateSettings(settings Settings) error {
 	if err != nil {
 		return err
 	}
+	if settings.Paused {
+		a.clearOpsIncidents()
+	}
 	a.wakeMonitor()
 	return nil
 }
@@ -41,6 +48,7 @@ func (a *App) TogglePause() (bool, error) {
 	}
 	a.wakeMonitor()
 	if paused {
+		a.clearOpsIncidents()
 		a.addActivity(deliveryLevelInfo, "Monitoring paused.")
 	} else {
 		a.addActivity(deliveryLevelInfo, "Monitoring resumed.")

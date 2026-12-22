@@ -123,7 +123,7 @@ func TestConfigRoundTrip(t *testing.T) {
 			RoleIDs:  []string{"123456789012345678"},
 			Template: defaultTemplate(),
 		}},
-		Settings: Settings{PollSeconds: 120, Theme: "dark"},
+		Settings: Settings{PollSeconds: 120, Theme: "dark", Language: "en"},
 	}
 	if err := saveConfig(path, want); err != nil {
 		t.Fatalf("saveConfig returned error: %v", err)

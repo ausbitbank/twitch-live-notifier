@@ -150,6 +150,17 @@ func normalizeThreadID(input string) (string, error) {
 	return value, nil
 }
 
+func normalizeThreadName(input string) (string, error) {
+	value := strings.Join(strings.Fields(strings.TrimSpace(input)), " ")
+	if value == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(value) > 100 {
+		return "", errors.New("forum thread names must be 100 characters or fewer")
+	}
+	return value, nil
+}
+
 func validateCleanupSettings(cleanup CleanupSettings) (CleanupSettings, error) {
 	normalized := normalizeCleanupSettings(cleanup)
 	rawMode := CleanupMode(strings.ToLower(strings.TrimSpace(string(cleanup.Mode))))
@@ -165,6 +176,12 @@ func validateCleanupSettings(cleanup CleanupSettings) (CleanupSettings, error) {
 			return CleanupSettings{}, fmt.Errorf("ended message: %w", err)
 		}
 		normalized.Template = normalizeEndedTemplate(validated)
+	}
+	if cleanup.ExpireAfterSeconds != 0 && (cleanup.ExpireAfterSeconds < 60 || cleanup.ExpireAfterSeconds > 604800) {
+		return CleanupSettings{}, errors.New("ended-message expiry must be between 60 seconds and 7 days")
+	}
+	if cleanup.BackfillVOD && normalized.Mode != cleanupEdit && normalized.Mode != cleanupPost {
+		return CleanupSettings{}, errors.New("VOD backfill requires the edit or post cleanup mode")
 	}
 	return normalized, nil
 }

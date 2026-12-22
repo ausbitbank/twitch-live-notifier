@@ -38,11 +38,19 @@ const (
 
 // Delivery history kinds and levels mirror the values used by the dashboard.
 const (
-	deliveryKindPosted  = "posted"
-	deliveryKindEdited  = "edited"
-	deliveryKindCleaned = "cleaned"
-	deliveryKindSkipped = "skipped"
-	deliveryKindError   = "error"
+	deliveryKindPosted    = "posted"
+	deliveryKindEdited    = "edited"
+	deliveryKindCleaned   = "cleaned"
+	deliveryKindSkipped   = "skipped"
+	deliveryKindError     = "error"
+	deliveryKindReminder  = "reminder"
+	deliveryKindMilestone = "milestone"
+	deliveryKindFiltered  = "filtered"
+	deliveryKindOpsAlert  = "ops_alert"
+	deliveryKindCatchUp   = "catchup"
+	deliveryKindUndo      = "undo"
+	deliveryKindBackup    = "backup"
+	deliveryKindEdit      = "edit"
 )
 
 // DeliveryRecord is one auditable delivery outcome: a post, edit, cleanup,
@@ -388,7 +396,7 @@ func csvSafe(value string) string {
 }
 
 func (r DeliveryRecord) matches(filters DeliveryFilters) bool {
-	if kind := strings.ToLower(strings.TrimSpace(filters.Kind)); kind != "" && strings.ToLower(r.Kind) != kind {
+	if kind := strings.ToLower(strings.TrimSpace(filters.Kind)); kind != "" && !deliveryKindMatches(strings.ToLower(r.Kind), kind) {
 		return false
 	}
 	if level := strings.ToLower(strings.TrimSpace(filters.Level)); level != "" && strings.ToLower(string(r.Level)) != level {
@@ -416,6 +424,16 @@ func (r DeliveryRecord) matches(filters DeliveryFilters) bool {
 		}
 	}
 	return true
+}
+
+// deliveryKindMatches treats the legacy "edit" and "edited" names as the same
+// kind so older filters continue to find edit entries after either spelling.
+func deliveryKindMatches(recordKind, filterKind string) bool {
+	if recordKind == filterKind {
+		return true
+	}
+	return (recordKind == "edit" && filterKind == "edited") ||
+		(recordKind == "edited" && filterKind == "edit")
 }
 
 // Clear removes every record and persists the empty history.

@@ -33,13 +33,24 @@ func resolveConfigSecrets(cfg *Config, dir string) {
 	}
 	for channelIndex := range cfg.Channels {
 		for destinationIndex := range cfg.Channels[channelIndex].Destinations {
-			record := cfg.Channels[channelIndex].Destinations[destinationIndex].LiveMessage
-			if record == nil || strings.TrimSpace(record.WebhookURL) != "" || strings.TrimSpace(record.WebhookURLSecretID) == "" {
-				continue
+			destination := &cfg.Channels[channelIndex].Destinations[destinationIndex]
+			record := destination.LiveMessage
+			if record != nil && strings.TrimSpace(record.WebhookURL) == "" && strings.TrimSpace(record.WebhookURLSecretID) != "" {
+				if value, err := store.Get(record.WebhookURLSecretID); err == nil {
+					record.WebhookURL = value
+				}
 			}
-			if value, err := store.Get(record.WebhookURLSecretID); err == nil {
-				record.WebhookURL = value
+			ended := destination.Ended
+			if ended != nil && strings.TrimSpace(ended.WebhookURL) == "" && strings.TrimSpace(ended.WebhookURLSecretID) != "" {
+				if value, err := store.Get(ended.WebhookURLSecretID); err == nil {
+					ended.WebhookURL = value
+				}
 			}
+		}
+	}
+	if cfg.Settings.OpsAlerts != nil && strings.TrimSpace(cfg.Settings.OpsAlerts.WebhookURL) == "" && strings.TrimSpace(cfg.Settings.OpsAlerts.WebhookURLSecretID) != "" {
+		if value, err := store.Get(cfg.Settings.OpsAlerts.WebhookURLSecretID); err == nil {
+			cfg.Settings.OpsAlerts.WebhookURL = value
 		}
 	}
 }
@@ -84,17 +95,35 @@ func protectConfigSecrets(cfg Config, dir string) Config {
 		for destinationIndex := range protected.Channels[channelIndex].Destinations {
 			destination := &protected.Channels[channelIndex].Destinations[destinationIndex]
 			record := destination.LiveMessage
-			if record == nil || strings.TrimSpace(record.WebhookURL) == "" {
-				continue
+			if record != nil && strings.TrimSpace(record.WebhookURL) != "" {
+				if strings.TrimSpace(record.WebhookURLSecretID) == "" {
+					record.WebhookURLSecretID = "msg-" + protected.Channels[channelIndex].ID + "-" + destination.WebhookID
+				}
+				if err := store.Set(record.WebhookURLSecretID, record.WebhookURL); err != nil {
+					return cfg
+				}
+				record.WebhookURL = ""
 			}
-			if strings.TrimSpace(record.WebhookURLSecretID) == "" {
-				record.WebhookURLSecretID = "msg-" + protected.Channels[channelIndex].ID + "-" + destination.WebhookID
+			ended := destination.Ended
+			if ended != nil && strings.TrimSpace(ended.WebhookURL) != "" {
+				if strings.TrimSpace(ended.WebhookURLSecretID) == "" {
+					ended.WebhookURLSecretID = "ended-" + protected.Channels[channelIndex].ID + "-" + destination.WebhookID
+				}
+				if err := store.Set(ended.WebhookURLSecretID, ended.WebhookURL); err != nil {
+					return cfg
+				}
+				ended.WebhookURL = ""
 			}
-			if err := store.Set(record.WebhookURLSecretID, record.WebhookURL); err != nil {
-				return cfg
-			}
-			record.WebhookURL = ""
 		}
+	}
+	if ops := protected.Settings.OpsAlerts; ops != nil && strings.TrimSpace(ops.WebhookURL) != "" {
+		if strings.TrimSpace(ops.WebhookURLSecretID) == "" {
+			ops.WebhookURLSecretID = "ops-alerts"
+		}
+		if err := store.Set(ops.WebhookURLSecretID, ops.WebhookURL); err != nil {
+			return cfg
+		}
+		ops.WebhookURL = ""
 	}
 	allowed := map[string]bool{}
 	for _, webhook := range protected.Webhooks {
@@ -107,7 +136,13 @@ func protectConfigSecrets(cfg Config, dir string) Config {
 			if destination.LiveMessage != nil && destination.LiveMessage.WebhookURLSecretID != "" {
 				allowed[destination.LiveMessage.WebhookURLSecretID] = true
 			}
+			if destination.Ended != nil && destination.Ended.WebhookURLSecretID != "" {
+				allowed[destination.Ended.WebhookURLSecretID] = true
+			}
 		}
+	}
+	if protected.Settings.OpsAlerts != nil && protected.Settings.OpsAlerts.WebhookURLSecretID != "" {
+		allowed[protected.Settings.OpsAlerts.WebhookURLSecretID] = true
 	}
 	for _, id := range store.IDs() {
 		if !allowed[id] {

@@ -42,6 +42,7 @@ func normalizeLiveMessage(message *LiveMessage) *LiveMessage {
 	if message.MessageID == "" {
 		return nil
 	}
+	message.MilestonesSent = normalizeMilestones(message.MilestonesSent)
 	message.WebhookURL = strings.TrimSpace(message.WebhookURL)
 	message.ThreadID = strings.TrimSpace(message.ThreadID)
 	message.StreamID = strings.TrimSpace(message.StreamID)
@@ -59,6 +60,7 @@ func cloneLiveMessage(message *LiveMessage) *LiveMessage {
 		return nil
 	}
 	clone := *message
+	clone.MilestonesSent = append([]int(nil), message.MilestonesSent...)
 	return &clone
 }
 
@@ -126,6 +128,10 @@ func normalizeConfig(cfg *Config) {
 	settings := cfg.Settings
 	settings.PollSeconds = normalizePollSeconds(settings.PollSeconds)
 	settings.Theme = normalizeTheme(settings.Theme)
+	settings.Language = normalizeLanguage(settings.Language)
+	settings.CatchUpMissed = normalizeCatchUpMissed(settings.CatchUpMissed)
+	settings.OpsAlerts = normalizeOpsAlerts(settings.OpsAlerts)
+	settings.TrustedProxies = normalizeTrustedProxies(settings.TrustedProxies)
 	cfg.Settings = settings
 
 	webhookIDs := make(map[string]bool, len(cfg.Webhooks))
@@ -157,6 +163,17 @@ func normalizeConfig(cfg *Config) {
 		}
 		webhook.UpdateSeconds = normalizeUpdateSeconds(webhook.UpdateSeconds)
 		webhook.Cleanup = normalizeCleanupSettings(webhook.Cleanup)
+		if threadName, err := normalizeThreadName(webhook.ThreadName); err == nil {
+			webhook.ThreadName = threadName
+		} else {
+			webhook.ThreadName = ""
+		}
+		webhook.MentionRules = normalizeMentionRules(webhook.MentionRules)
+		webhook.TemplateVariants = normalizeTemplateVariants(webhook.TemplateVariants, webhook.Template)
+		webhook.ViewerMilestones = normalizeMilestones(webhook.ViewerMilestones)
+		webhook.ReminderMinutes = normalizeReminderMinutes(webhook.ReminderMinutes)
+		webhook.ReminderTemplate = normalizeReminderTemplate(webhook.ReminderTemplate, webhook.ReminderMinutes)
+		webhook.RemindedSegments = normalizeRemindedSegments(webhook.RemindedSegments)
 	}
 
 	for i := range cfg.Channels {
@@ -175,6 +192,7 @@ func normalizeConfig(cfg *Config) {
 			}
 		}
 		channel.Filters = normalizeStreamFilters(channel.Filters)
+		channel.Groups = normalizeGroups(channel.Groups)
 		seen := make(map[string]bool, len(channel.Destinations))
 		destinations := make([]Destination, 0, len(channel.Destinations))
 		for _, destination := range channel.Destinations {
@@ -188,6 +206,7 @@ func normalizeConfig(cfg *Config) {
 				destination.Template = &normalized
 			}
 			destination.LiveMessage = normalizeLiveMessage(destination.LiveMessage)
+			normalizeRouteOverride(&destination)
 			destinations = append(destinations, destination)
 		}
 		channel.Destinations = destinations
@@ -207,7 +226,25 @@ func cloneConfig(cfg Config) Config {
 				clone.Channels[i].Destinations[j].Template = &template
 			}
 			clone.Channels[i].Destinations[j].LiveMessage = cloneLiveMessage(destination.LiveMessage)
+			if destination.Filters != nil {
+				filters := *destination.Filters
+				filters.IncludeGames = append([]string(nil), destination.Filters.IncludeGames...)
+				filters.ExcludeGames = append([]string(nil), destination.Filters.ExcludeGames...)
+				filters.IncludeTitles = append([]string(nil), destination.Filters.IncludeTitles...)
+				filters.ExcludeTitles = append([]string(nil), destination.Filters.ExcludeTitles...)
+				filters.AllowedDays = append([]int(nil), destination.Filters.AllowedDays...)
+				clone.Channels[i].Destinations[j].Filters = &filters
+			}
+			if destination.Buttons != nil {
+				clone.Channels[i].Destinations[j].Buttons = append([]TemplateButton(nil), destination.Buttons...)
+			}
+			if destination.Cleanup != nil {
+				cleanup := cloneCleanupSettings(*destination.Cleanup)
+				clone.Channels[i].Destinations[j].Cleanup = &cleanup
+			}
+			clone.Channels[i].Destinations[j].Ended = cloneEndedRecord(destination.Ended)
 		}
+		clone.Channels[i].Groups = append([]string(nil), channel.Groups...)
 		clone.Channels[i].Filters.IncludeGames = append([]string(nil), channel.Filters.IncludeGames...)
 		clone.Channels[i].Filters.ExcludeGames = append([]string(nil), channel.Filters.ExcludeGames...)
 		clone.Channels[i].Filters.IncludeTitles = append([]string(nil), channel.Filters.IncludeTitles...)
@@ -221,7 +258,17 @@ func cloneConfig(cfg Config) Config {
 		clone.Webhooks[i].Buttons = append([]TemplateButton(nil), webhook.Buttons...)
 		clone.Webhooks[i].Template = cloneTemplate(webhook.Template)
 		clone.Webhooks[i].Cleanup = cloneCleanupSettings(webhook.Cleanup)
+		clone.Webhooks[i].MentionRules = cloneMentionRules(webhook.MentionRules)
+		clone.Webhooks[i].TemplateVariants = cloneTemplateVariants(webhook.TemplateVariants)
+		clone.Webhooks[i].ViewerMilestones = append([]int(nil), webhook.ViewerMilestones...)
+		clone.Webhooks[i].RemindedSegments = append([]string(nil), webhook.RemindedSegments...)
+		if webhook.ReminderTemplate != nil {
+			template := cloneTemplate(*webhook.ReminderTemplate)
+			clone.Webhooks[i].ReminderTemplate = &template
+		}
 	}
+	clone.Settings.OpsAlerts = cloneOpsAlerts(cfg.Settings.OpsAlerts)
+	clone.Settings.TrustedProxies = append([]string(nil), cfg.Settings.TrustedProxies...)
 	return clone
 }
 

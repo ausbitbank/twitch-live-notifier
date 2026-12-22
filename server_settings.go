@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
 )
 
@@ -65,11 +68,15 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		var request struct {
-			PollSeconds        *int   `json:"poll_seconds"`
-			StartAtLogin       *bool  `json:"start_at_login"`
-			Paused             *bool  `json:"paused"`
-			Theme              *Theme `json:"theme"`
-			DisableUpdateCheck *bool  `json:"disable_update_check"`
+			PollSeconds        *int            `json:"poll_seconds"`
+			StartAtLogin       *bool           `json:"start_at_login"`
+			Paused             *bool           `json:"paused"`
+			Theme              *Theme          `json:"theme"`
+			DisableUpdateCheck *bool           `json:"disable_update_check"`
+			Language           *string         `json:"language"`
+			CatchUpMissed      *string         `json:"catch_up_missed"`
+			OpsAlerts          json.RawMessage `json:"ops_alerts"`
+			TrustedProxies     *[]string       `json:"trusted_proxies"`
 		}
 		if !decodeJSON(w, r, &request) {
 			return
@@ -89,6 +96,28 @@ func registerSettingsRoutes(mux *http.ServeMux, app *App) {
 		}
 		if request.DisableUpdateCheck != nil {
 			settings.DisableUpdateCheck = *request.DisableUpdateCheck
+		}
+		if request.Language != nil {
+			settings.Language = *request.Language
+		}
+		if request.CatchUpMissed != nil {
+			settings.CatchUpMissed = *request.CatchUpMissed
+		}
+		if len(request.OpsAlerts) > 0 {
+			trimmed := bytes.TrimSpace(request.OpsAlerts)
+			if bytes.Equal(trimmed, []byte("null")) {
+				settings.OpsAlerts = nil
+			} else {
+				var ops OpsAlerts
+				if err := json.Unmarshal(trimmed, &ops); err != nil {
+					writeAPIError(w, http.StatusBadRequest, fmt.Errorf("invalid ops_alerts settings: %w", err))
+					return
+				}
+				settings.OpsAlerts = &ops
+			}
+		}
+		if request.TrustedProxies != nil {
+			settings.TrustedProxies = *request.TrustedProxies
 		}
 		if err := app.UpdateSettings(settings); err != nil {
 			writeMutationError(w, err)
