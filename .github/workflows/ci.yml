@@ -159,7 +159,9 @@ jobs:
           powershell -NoProfile -Command "Compress-Archive -Path 'winget/*' -DestinationPath 'TwitchLiveNotifier-v0.0.0-ci-winget.zip' -Force"
 
   macos-package:
-    runs-on: macos-latest
+    # Both architectures are cross-compiled with CGO_ENABLED=0, so an Intel
+    # runner is sufficient and avoids arm64 runner capacity queueing.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
